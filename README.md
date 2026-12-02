@@ -1,5 +1,8 @@
 # VIkipedium
 
+> **Work in progress.** VIkipedium is still being built and is not open for
+> contributions yet.
+>
 > **Pre-launch: this repository contains sample data.** Every sample file has
 > `sample: true` and every sample account is named `sample-*`. All of it is
 > removed before launch (see [LAUNCH.md](LAUNCH.md)).
