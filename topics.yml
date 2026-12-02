@@ -1,0 +1,7 @@
+# Topics a Finding can belong to. A new Topic is proposed in a submission
+# and accepted by a maintainer.
+- memory/placement
+- shaders/wave-size
+- raytracing/memory
+- pipelines/caching
+- geometry/vertex-formats

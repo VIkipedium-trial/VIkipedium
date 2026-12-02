@@ -1,0 +1,12 @@
+# Thresholds used by the status counter. Changing them is a rule change:
+# it needs maintainer approval and the repository owner's approval.
+community_confirmations: 4
+community_min_origins: 2
+broad_scope_min_vendors: 2
+maintainer_path_confirmations: 2  # confirmations a maintainer-path Finding needs
+maintainer_approvals: 2           # maintainer approvals for the maintainer path, disputes and rule changes
+held_approvals: 1                 # approvals that lift a hold
+owner: bgschf                     # repository owner's GitHub login; must approve rule changes
+digest_min_findings: 4            # confirmed Findings a Topic needs before a Digest is proposed
+digest_min_projects: 3            # distinct source projects among those Findings
+design_decline_min_projects: 2    # projects that must leave an option before it is shown in decline

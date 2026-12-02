@@ -1,0 +1,192 @@
+name: gate
+
+# Privileged: runs with a write token on pull requests from forks. It never checks
+# out, installs or runs anything from the pull request; the PR is read as data only
+# (pr-data) and every tool runs from the main checkout in tool/.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+  actions: write
+
+concurrency:
+  group: gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tool
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install ./tool
+
+      - id: data
+        uses: ./tool/.github/actions/pr-data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          pr: ${{ github.event.pull_request.number }}
+
+      - name: Check the head commit
+        working-directory: tool
+        run: |
+          if [ "$(git rev-parse refs/kb/pr)" != "$HEAD_SHA" ]; then
+            echo "The pull request moved past $HEAD_SHA; a newer run will gate it." >&2
+            exit 1
+          fi
+
+      - name: Decide
+        if: steps.data.outputs.conflict == 'false'
+        working-directory: tool
+        run: |
+          python -m kb gate --base ../base --merged ../merged --changes ../changes.txt --pr ../pr.json > ../decision.json
+          cat ../decision.json
+
+      - name: Triage
+        if: steps.data.outputs.conflict == 'false'
+        working-directory: tool
+        env:
+          KB_LLM_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          KB_LLM_MODEL: ${{ vars.KB_LLM_MODEL || 'gemini-flash-lite-latest' }}
+        run: |
+          python -m kb triage --base ../base --merged ../merged --changes ../changes.txt --pr ../pr.json --decision ../decision.json > ../triaged.json
+          mv ../triaged.json ../decision.json
+          jq -r '.action' ../decision.json
+
+      - name: Count approvals
+        if: steps.data.outputs.conflict == 'false'
+        working-directory: tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(jq -r .action ../decision.json)" != hold ]; then
+            exit 0
+          fi
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" --jq '.[]' | jq -s . > ../reviews.json
+          python -m kb approvals --base ../base --merged ../merged --changes ../changes.txt --pr ../pr.json --reviews ../reviews.json --decision ../decision.json > ../approvals.json
+          cat ../approvals.json
+
+      - name: Write the comment
+        if: steps.data.outputs.conflict == 'false'
+        working-directory: tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A needs-maintainer hold without fresh triage keeps the triage notes of the gate comment.
+          previous="$RUNNER_TEMP/previous-gate-comment.md"
+          : > "$previous"
+          ids=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- kb-gate -->"))) | .id') || ids=""
+          id="${ids%%$'\n'*}"
+          # A failed fetch carries nothing; it must not keep the statuses from being posted.
+          if [ -n "$id" ]; then
+            gh api "repos/$GH_REPO/issues/comments/$id" --jq .body > "$previous" || : > "$previous"
+          fi
+          python -m kb comment --decision ../decision.json --previous "$previous" > ../comment.md
+
+      - name: Act on the decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.data.outputs.base_sha }}
+        run: |
+          status() {  # status CONTEXT STATE DESCRIPTION
+            local description="${3//$'\n'/ }"
+            gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f context="$1" -f state="$2" \
+              -f description="${description:0:140}" > /dev/null
+          }
+          comment() {  # comment BODY: one gate comment per pull request, edited in place
+            local body="$1"$'\n\n<!-- kb-gate -->'
+            local ids id
+            ids=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- kb-gate -->"))) | .id')
+            id="${ids%%$'\n'*}"
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -f body="$body" > /dev/null
+            else
+              gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+            fi
+          }
+
+          if [ -f conflict.json ]; then
+            status kb/gate failure "conflicts with main; rebase"
+            status kb/approvals pending "waiting for the gate"
+            comment "This pull request conflicts with main; rebase it on main."
+            exit 0
+          fi
+
+          action=$(jq -r .action decision.json)
+          message=$(jq -r .message decision.json)
+          triage=$(jq -r '.triage // empty' decision.json)
+          body=$(cat comment.md)
+          case "$action" in
+            merge)
+              # The verdict holds only for the main it was judged against.
+              current=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+              if [ "$current" != "$BASE_SHA" ]; then
+                status kb/gate pending "main changed while this pull request was checked; push a commit or re-run the gate"
+                exit 0
+              fi
+              status kb/gate success "$message"
+              if [ -n "$triage" ]; then
+                comment "$body"
+              fi
+              # Both statuses are required checks, so GitHub refuses the merge without them;
+              # if the merge fails anyway, the approvals status is withdrawn.
+              status kb/approvals success "no approval needed"
+              if ! gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA"; then
+                status kb/approvals pending "the merge failed; update the branch or re-run the gate"
+                exit 1
+              fi
+              gh workflow run status.yml --ref main
+              ;;
+            hold)
+              status kb/gate success "$message"
+              if [ "$(jq -r .ok approvals.json)" = "true" ]; then
+                status kb/approvals success "$(jq -r .message approvals.json)"
+              else
+                status kb/approvals pending "$(jq -r .message approvals.json)"
+              fi
+              labels=()
+              while read -r label; do
+                [ -n "$label" ] && labels+=(-f "labels[]=$label")
+              done < <(jq -r '.labels[]' decision.json)
+              if [ "${#labels[@]}" -gt 0 ]; then
+                gh api "repos/$GH_REPO/issues/$PR_NUMBER/labels" "${labels[@]}" > /dev/null
+              fi
+              comment "$body"
+              ;;
+            close)
+              status kb/gate failure "$message"
+              status kb/approvals pending "closed by the gate"
+              comment "$body"
+              gh pr close "$PR_NUMBER"
+              ;;
+            *)
+              status kb/gate failure "$message"
+              status kb/approvals pending "waiting for the gate"
+              comment "$body"
+              ;;
+          esac

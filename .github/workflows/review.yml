@@ -1,0 +1,24 @@
+name: review
+
+# Unprivileged: on a fork's pull request this runs the fork's copy with no token
+# permissions, so it only records which pull request was reviewed. approvals.yml
+# (workflow_run) treats that record as untrusted input.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record the pull request number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "$PR_NUMBER" > pr-number.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-number
+          path: pr-number.txt

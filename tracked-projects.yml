@@ -1,0 +1,13 @@
+# Projects whose contributors are eligible to submit, confirm and dispute.
+- name: victory
+  repo: Marvisak/VIctory
+- name: victory-nvidia
+  repo: trustno1-coder/VIctory-NVIDIA
+- name: dexnom
+  repo: DexNom/VIctory
+- name: xcl
+  repo: ivall/xcl
+- name: five-star-recomp
+  repo: ThatRecompDev/five-star-recomp
+- name: kelvaroq
+  repo: stellarr-studio/kelvaroq

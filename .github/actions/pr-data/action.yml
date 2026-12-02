@@ -1,0 +1,79 @@
+name: pr-data
+description: >
+  Read a pull request as data only, without checking it out. Runs in the trusted
+  main checkout in tool/ and writes next to it: base/ and merged/ (data paths only),
+  changes.txt, pr.json, or conflict.json when the PR does not merge cleanly.
+  Needs GH_TOKEN in the calling step's environment.
+
+inputs:
+  pr:
+    description: Pull request number
+    required: true
+
+outputs:
+  conflict:
+    description: "'true' when the pull request conflicts with main"
+    value: ${{ steps.merge.outputs.conflict }}
+  base_sha:
+    description: The main commit the pull request was judged against
+    value: ${{ steps.fetch.outputs.base_sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the pull request
+      id: fetch
+      shell: bash
+      working-directory: tool
+      env:
+        PR: ${{ inputs.pr }}
+      run: |
+        echo "base_sha=$(git rev-parse refs/remotes/origin/main)" >> "$GITHUB_OUTPUT"
+        gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > ../pr.json
+        # tool/ keeps no credentials; only this fetch is authenticated, with the job token.
+        auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+        echo "::add-mask::$auth"
+        git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
+          fetch --no-tags origin "+pull/$PR/head:refs/kb/pr"
+        expected=$(jq -r .head.sha ../pr.json)
+        if [ "$(git rev-parse refs/kb/pr)" != "$expected" ]; then
+          echo "The pull request changed while it was being read; a newer run will gate it." >&2
+          exit 1
+        fi
+
+    - name: Merge with main
+      id: merge
+      shell: bash
+      working-directory: tool
+      run: |
+        if out=$(git -c user.name=kb-gate -c user.email=kb-gate@users.noreply.github.com \
+                   merge-tree --write-tree refs/remotes/origin/main refs/kb/pr); then
+          echo "$out" | head -n1 > ../merged-tree.txt
+          echo "conflict=false" >> "$GITHUB_OUTPUT"
+        else
+          rc=$?
+          if [ "$rc" -ne 1 ]; then
+            exit "$rc"
+          fi
+          echo '{"conflict": true}' > ../conflict.json
+          echo "conflict=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Extract data paths
+      if: steps.merge.outputs.conflict == 'false'
+      shell: bash
+      working-directory: tool
+      env:
+        DATA_PATHS: findings confirmations digests design-notes topics.yml tracked-projects.yml rules.yml members.yml CONTRIBUTORS MAINTAINERS
+      run: |
+        extract() {  # extract TREE DEST: the data paths that exist in TREE
+          mkdir -p "$2"
+          paths=$(git ls-tree --name-only "$1" -- $DATA_PATHS)
+          if [ -n "$paths" ]; then
+            git archive "$1" -- $paths | tar -x -C "$2"
+          fi
+        }
+        tree=$(cat ../merged-tree.txt)
+        extract refs/remotes/origin/main ../base
+        extract "$tree" ../merged
+        git -c core.quotePath=false diff --raw --no-renames refs/remotes/origin/main "$tree" > ../changes.txt
