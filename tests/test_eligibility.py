@@ -1,22 +1,18 @@
-from kb.eligibility import load_eligible, load_maintainers, origins, read_logins
+from kb.eligibility import load_eligible, load_maintainers, read_logins
+from kb.private import EMPTY, Private
 from tests.helpers import make_repo
 
 
-def test_contributors_and_members_are_eligible(tmp_path):
-    root = make_repo(tmp_path, contributors=["# approved", "Carol"], members={"xcl": ["Alice"]})
-    assert load_eligible(root) == {"carol", "alice"}
+def test_eligible_unions_contributors_and_members(tmp_path):
+    root = make_repo(tmp_path, contributors=["# approved", "Carol"])
+    private = Private(frozenset({"owner/xcl"}), {"owner/xcl": frozenset({"alice"})}, True)
+    assert load_eligible(root, private) == {"carol", "alice"}
 
 
 def test_missing_files_mean_nobody(tmp_path):
     root = make_repo(tmp_path)
-    (root / "CONTRIBUTORS").unlink(); (root / "members.yml").unlink()
-    assert load_eligible(root) == set()
-
-
-def test_origins():
-    members = {"xcl": {"a"}, "victory": {"a", "b"}}
-    assert origins("A", members) == {"xcl", "victory"}
-    assert origins("z", members) == {"outside"}
+    (root / "CONTRIBUTORS").unlink()
+    assert load_eligible(root, EMPTY) == set()
 
 
 def test_read_logins_strips_comments_and_lowercases(tmp_path):

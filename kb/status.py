@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kb import frontmatter
-from kb.eligibility import load_eligible, origins
+from kb.eligibility import load_eligible
+from kb.private import EMPTY
 from kb.load import gpu_value, load_confirmations, load_findings, load_members, load_rules
 from kb.model import Confirmation, Finding, Rules
 
@@ -97,7 +98,7 @@ def apply(root: Path, write: bool = True) -> list[str]:
     """
     root = Path(root)
     confirmations = load_confirmations(root)
-    eligible = load_eligible(root)
+    eligible = load_eligible(root, EMPTY)
     members = load_members(root)
     rules = load_rules(root)
     changed = []
@@ -115,7 +116,7 @@ def apply(root: Path, write: bool = True) -> list[str]:
 def promotions(root: Path) -> list[str]:
     """Ids of the Findings that the maintainer path could promote now."""
     root = Path(root)
-    confirmations, eligible = load_confirmations(root), load_eligible(root)
+    confirmations, eligible = load_confirmations(root), load_eligible(root, EMPTY)
     members, rules = load_members(root), load_rules(root)
     return [f.id for f in load_findings(root)
             if promotable(f, confirmations, eligible, members, rules)]
@@ -127,7 +128,7 @@ def promote(root: Path, finding_id: str) -> bool:
     result = None
     for finding in load_findings(root):
         if finding.id == finding_id:
-            result = promotable(finding, load_confirmations(root), load_eligible(root),
+            result = promotable(finding, load_confirmations(root), load_eligible(root, EMPTY),
                                 load_members(root), load_rules(root))
             if result:
                 _write(finding, result)

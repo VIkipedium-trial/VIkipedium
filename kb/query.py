@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from kb.eligibility import load_eligible, load_maintainers, origins
+from kb.eligibility import load_eligible, load_maintainers
+from kb.private import EMPTY
 from kb.load import load_confirmations, load_findings, load_members, load_rules
 from kb.model import Confirmation, Finding
 from kb.status import compute, in_scope, promotable
@@ -105,7 +106,7 @@ def standing(root: Path, finding_id: str) -> Standing:
     if finding is None:
         raise KeyError(finding_id)
     confirmations = load_confirmations(root)
-    eligible, members, rules = load_eligible(root), load_members(root), load_rules(root)
+    eligible, members, rules = load_eligible(root, EMPTY), load_members(root), load_rules(root)
     counted_by_login = in_scope(finding, confirmations, eligible)
     counted = list(counted_by_login.values())
     not_counted, disputes = [], []
@@ -134,6 +135,6 @@ def standing(root: Path, finding_id: str) -> Standing:
 
 def eligibility(root: Path, login: str) -> Eligibility:
     root, lower = Path(root), login.lower()
-    eligible = lower in load_eligible(root)
+    eligible = lower in load_eligible(root, EMPTY)
     return Eligibility(login, eligible, origins(lower, load_members(root)) if eligible else set(),
                        lower in load_maintainers(root))

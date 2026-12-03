@@ -1,0 +1,61 @@
+"""The private store: the tracked list and the membership snapshot, kept out of the public repository.
+
+The workflows check the store out next to the trusted main checkout; on a plain clone it is absent
+and `load_private` returns `EMPTY`.
+"""
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from kb.load import _read_yaml
+
+_URL = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/", re.IGNORECASE)
+_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38})/[a-z0-9._-]{1,100}$")
+
+
+def project_id(text: str) -> str | None:
+    """The lowercased `owner/repo` of a GitHub repository, from `owner/repo` or its URL; None otherwise."""
+    value = _URL.sub("", str(text or "").strip()).rstrip("/")
+    if value.lower().endswith(".git"):
+        value = value[:-4]
+    value = value.lower()
+    return value if _ID.match(value) and value.split("/")[1] not in {".", ".."} else None
+
+
+@dataclass(frozen=True)
+class Private:
+    tracked: frozenset[str]
+    members: dict[str, frozenset[str]]
+    configured: bool = False
+
+    def projects(self) -> set[str]:
+        """Tracked projects and every project the snapshot remembers (also after a take-down)."""
+        return set(self.tracked) | set(self.members)
+
+    def is_member(self, login: str, project: str) -> bool:
+        return login.lower() in self.members.get(project_id(project) or "", frozenset())
+
+    def eligible(self) -> set[str]:
+        return set().union(*self.members.values()) if self.members else set()
+
+
+EMPTY = Private(frozenset(), {}, False)
+
+
+def load_private(path: Path | None) -> Private:
+    """Read `tracked.yml` and `members.yml` from the store; `EMPTY` when there is no store."""
+    if path is None or not Path(path).is_dir():
+        return EMPTY
+    root = Path(path)
+    tracked_file, members_file = root / "tracked.yml", root / "members.yml"
+    data = (_read_yaml(tracked_file) or {}) if tracked_file.is_file() else {}
+    entries = data.get("repos") if isinstance(data, dict) else None
+    tracked = frozenset(pid for e in entries or [] if isinstance(e, dict)
+                        and (pid := project_id(str(e.get("repo", "")))))
+    members: dict[str, frozenset[str]] = {}
+    if members_file.is_file():
+        for project, logins in (_read_yaml(members_file) or {}).items():
+            if pid := project_id(str(project)):
+                members[pid] = frozenset(str(login).lower() for login in logins or [])
+    return Private(tracked, members, members_file.is_file())

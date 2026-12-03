@@ -12,6 +12,7 @@ from kb.changes import (CONFIRMATION, DIGEST, GOVERNANCE, INVALID, NEW_NOTE, NEW
                         Classification)
 from kb.checks import OPTION_ID, validate_repo
 from kb.eligibility import load_eligible, load_maintainers
+from kb.private import EMPTY
 from kb.errors import DocumentError
 from kb.load import (confirmation_from, digest_from, finding_from, gpu_value, load_confirmations,
                      load_findings, load_members, load_rules, read_document)
@@ -99,7 +100,7 @@ def _base_finding(base: Path, finding_id: str) -> Finding:
 
 
 def _eligible(login: str, base: Path, verb: str) -> None:
-    if login.lower() not in load_eligible(base):
+    if login.lower() not in load_eligible(base, EMPTY):
         raise _Stop(CLOSE, f"@{login} is not eligible to {verb}. {ACCESS}")
 
 
@@ -161,7 +162,7 @@ def _promotion(c: Classification, changes: list[Change], base: Path, merged: Pat
     change = _own_file(changes, "findings/")
     new = finding_from(*read_document(merged / change.path), merged / change.path)
     expected = promotable(_base_finding(base, c.finding), load_confirmations(base),
-                          load_eligible(base), load_members(base), load_rules(base))
+                          load_eligible(base, EMPTY), load_members(base), load_rules(base))
     if expected is None:
         raise _Stop(FAIL, f"{c.finding} is not promotable by the maintainer path on main")
     if StatusResult(new.status, new.scope.gpu) != expected:
