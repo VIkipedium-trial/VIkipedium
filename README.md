@@ -39,20 +39,19 @@ title are written as layer behavior ("a write-combined GPU-written range
 performs better in plain video memory"), never as game behavior. No code:
 text only. This is the repository's legal line.
 
-## The idea in one diagram
+## The idea in one flow
 
-```mermaid
-flowchart LR
-    A["A discovery in a layer"] --> B["A short plain-text report"]
-    B --> C["A pull request"]
-    C --> D["Automatic checks"]
-    D --> E["Proposed: open for testing"]
-    E --> F["Other eligible developers test it"]
-    F --> G{"Enough independent results?"}
-    G -->|yes| H["Confirmed report"]
-    G -->|dispute| I["Maintainers decide"]
-    I --> H
-    H --> J["A summary others can reuse"]
+```text
+A discovery in a layer
+  → a short plain-text report
+  → a pull request
+  → automatic checks
+  → proposed: open for testing
+  → other eligible developers test it
+  → confirmed
+  → a summary others can reuse
+
+If the tests disagree: the report is disputed and maintainers decide before it is confirmed.
 ```
 
 Nothing is sent without the developer's explicit yes. Clean reports and test
@@ -68,17 +67,30 @@ maintainer. Automated checks can hold a report, but they never approve it.
 | **Topic summary** (Digest) | The community's summary of one subject, written only from confirmed reports |
 | **Design Note** | One design question with the options projects actually tried and what they observed — never a recommendation |
 
+## Find out what is already known
+
+The search skill is the one you will use most. It only reads: it never writes,
+sends or changes anything in your project.
+
+- It starts with the **summaries of each subject**, written only from confirmed
+  reports, then reads the confirmed reports themselves and their scope, so you
+  know whether a result applies to your GPU vendor.
+- A **proposed** report is never an answer. It is shown as an invitation to
+  test: "an unvalidated report says this works on NVIDIA; want to try it?"
+- A **disputed** report is shown with a warning. A **retired** one is not used.
+- For a design question, it reports what projects actually tried and observed.
+  It does not say which option is right and does not rank them.
+- If the repository has nothing on your question, it says so plainly. It never
+  presents its own guess as something the community knows.
+
 ## How a report is checked
 
-```mermaid
-flowchart LR
-    A["proposed: new report"] --> B{"What do the tests say?"}
-    B -->|"enough independent confirmations"| C["confirmed"]
-    B -->|"maintainers approve"| C
-    B -->|"evidence against it"| D["disputed"]
-    C -->|"evidence against it"| D
-    D -->|"maintainers resolve"| C
-    D -->|"maintainers retire it"| E["retired"]
+```text
+proposed → confirmed   (enough independent confirmations, or maintainers approve)
+proposed → disputed    (evidence against it)
+confirmed → disputed   (evidence against it)
+disputed → confirmed   (maintainers resolve it)
+disputed → retired     (maintainers retire it)
 ```
 
 Only eligible developers can take part: contributors of tracked
@@ -95,11 +107,10 @@ opt-in, for one item at a time. Contributions keep their eligibility even if a
 project disappears. An evidence link, a commit hash or a repository name in
 the text reveals the project even when the field is hidden.
 
-```mermaid
-flowchart LR
-    A["You share a report"] --> B{"Show your project?"}
-    B -->|"no: default"| C["Hidden; only automated checks read it"]
-    B -->|"yes: this item only"| D["Visible on this item"]
+```text
+You share a report → ask: show your project?
+  → no (default): hidden; only the repository's automated checks read it
+  → yes: visible on this item only
 ```
 
 The public can see statuses, who tested what and aggregate counts; it cannot
