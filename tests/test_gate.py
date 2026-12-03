@@ -1,10 +1,24 @@
+import base64
 import json
+from dataclasses import asdict
+
+import pytest
 
 from kb.changes import Change, classify
 from kb.checks import Problem
 from kb.cli import main
 from kb.gate import Decision, PullRequest, decide
-from tests.helpers import NOTE_BODY, NOTE_DEFAULTS, make_repo
+from kb.private import EMPTY, load_private
+from kb.seal import generate_keypair, seal
+from tests.helpers import NOTE_BODY, NOTE_DEFAULTS, make_private, make_repo, private_for
+
+_PRIVATE_B64, _PUBLIC_B64 = generate_keypair()
+KEY, PUBLIC = base64.b64decode(_PRIVATE_B64), base64.b64decode(_PUBLIC_B64)
+
+
+def sealed(project, **extra):
+    """A sealed value as `python -m kb seal` prints it."""
+    return seal({"project": project, **extra}, PUBLIC)
 
 F1 = "findings/memory/placement/F-0001.md"
 F2 = "findings/memory/placement/F-0002.md"
@@ -16,8 +30,8 @@ def trees(tmp_path, base=None, merged=None):
     """Two data trees: `base` (main) and `merged` (the PR merged into main)."""
     base = {**ELIGIBLE, **(base or {})}
     merged = base if merged is None else {**ELIGIBLE, **merged}
-    (tmp_path / "base").mkdir()
-    (tmp_path / "merged").mkdir()
+    (tmp_path / "base").mkdir(parents=True)
+    (tmp_path / "merged").mkdir(parents=True)
     return make_repo(tmp_path / "base", **base), make_repo(tmp_path / "merged", **merged)
 
 
@@ -25,8 +39,9 @@ def pr(author="alice", labels=()):
     return PullRequest(number=7, author=author, labels=frozenset(labels), head_sha="abc123")
 
 
-def gate(changes, author, base, merged, labels=()):
-    return decide(classify(changes, base, merged), changes, pr(author, labels), base, merged)
+def gate(changes, author, base, merged, labels=(), private=None, key=KEY):
+    private = load_private(private_for(base)) if private is None else private
+    return decide(classify(changes, base, merged), changes, pr(author, labels), base, merged, private, key)
 
 
 def added(path):
@@ -283,7 +298,7 @@ def cli_files(tmp_path, author="alice"):
     (tmp_path / "changes.txt").write_text(f":000000 100644 0000000 1234567 A\t{F2}\n", encoding="utf-8")
     pr_json = {"number": 3, "user": {"login": author}, "labels": [], "head": {"sha": "abc123"}}
     (tmp_path / "pr.json").write_text(json.dumps(pr_json), encoding="utf-8")
-    return ["gate", "--base", str(base), "--merged", str(merged),
+    return ["gate", "--base", str(base), "--merged", str(merged), "--private", str(private_for(base)),
             "--changes", str(tmp_path / "changes.txt"), "--pr", str(tmp_path / "pr.json")]
 
 
@@ -393,9 +408,9 @@ def test_own_report_by_a_member_merges(tmp_path):
 
 def test_own_report_by_a_non_member_is_held(tmp_path):
     base, merged = note_trees(tmp_path, merged_reports=({"account": "bob"},))
-    d = gate(added("design-notes/DN-0001/bob--xcl.md"), "bob", base, merged)
+    d = gate(added("design-notes/DN-0001/bob.md"), "bob", base, merged)
     assert (d.action, d.labels) == ("hold", ["needs-maintainer"])
-    assert "not a member of owner/alpha" in d.message
+    assert "not a member of the stated project" in d.message
 
 
 def test_needs_maintainer_label_holds_a_report(tmp_path):
@@ -411,7 +426,7 @@ def test_report_opened_by_someone_else_fails(tmp_path):
 
 def test_ineligible_reporter_is_closed(tmp_path):
     base, merged = note_trees(tmp_path, merged_reports=({"account": "carol"},))
-    assert gate(added("design-notes/DN-0001/carol--xcl.md"), "carol", base, merged).action == "close"
+    assert gate(added("design-notes/DN-0001/carol.md"), "carol", base, merged).action == "close"
 
 
 def test_report_author_compares_case_insensitively(tmp_path):
@@ -455,7 +470,7 @@ def test_report_naming_an_unlisted_option_fails_with_the_instruction(tmp_path):
 
 
 def test_second_report_of_an_account_in_other_case_fails(tmp_path):
-    base, merged = note_trees(tmp_path, base_reports=({"account": "Alice", "file_name": "Alice--xcl"},))
+    base, merged = note_trees(tmp_path, base_reports=({"account": "Alice", "file_name": "Alice"},))
     d = gate(added(REP), "alice", base, merged)
     assert d.action == "fail" and "already exists" in d.message
 
@@ -551,20 +566,154 @@ def test_new_option_from_a_non_member_is_flagged(tmp_path):
     note = {"options": [*NOTE_DEFAULTS["options"], HOST_HEAP], "body": NOTE_BODY + "\nAnother way.\n"}
     base, merged = note_trees(tmp_path, merged_reports=({"account": "bob", "uses": "host-visible-heap"},),
                               merged_note=note)
-    changes = [Change("M", NOTE, "100644"), Change("A", "design-notes/DN-0001/bob--xcl.md", "100644")]
+    changes = [Change("M", NOTE, "100644"), Change("A", "design-notes/DN-0001/bob.md", "100644")]
     d = gate(changes, "bob", base, merged)
     assert (d.action, d.kind, d.labels) == ("hold", "new-option", ["design-note", "needs-maintainer"])
-    assert "not a member of owner/alpha" in d.message
+    assert "not a member of the stated project" in d.message
 
 
 def test_new_note_from_a_non_member_is_flagged(tmp_path):
     base, merged = new_note_trees(tmp_path)
-    (base / "members.yml").write_text("owner/alpha: [someone]\n", encoding="utf-8")
+    make_private(private_for(base), members={"owner/alpha": ["someone"]})
     d = gate(NEW_NOTE_CHANGES, "alice", base, merged)
-    assert d.labels == ["design-note", "needs-maintainer"] and "not a member of owner/alpha" in d.message
+    assert d.labels == ["design-note", "needs-maintainer"] and "not a member of the stated project" in d.message
 
 
 def test_unlisted_option_message_does_not_echo_untrusted_text(tmp_path):
     base, merged = note_trees(tmp_path, merged_reports=({"uses": "@everyone [x](https://evil.example)"},))
     d = gate(added(REP), "alice", base, merged)
     assert d.action == "fail" and "@everyone" not in d.message and "evil" not in d.message
+
+
+# --- the private store and sealed fields ---
+
+def sealed_submission(tmp_path, project="owner/alpha", base=None):
+    return submission(tmp_path, base, project=None, sealed=sealed(project))
+
+
+def test_missing_private_store_fails_closed(tmp_path):
+    base, merged = submission(tmp_path)
+    d = gate(added(F2), "alice", base, merged, private=EMPTY)
+    assert d.action == "fail" and "private store" in d.message
+
+
+def test_sealed_item_without_key_fails_closed(tmp_path):
+    base, merged = sealed_submission(tmp_path)
+    d = gate(added(F2), "alice", base, merged, key=None)
+    assert d.action == "fail" and "configuration" in d.message
+
+
+def test_bad_sealed_value_fails_with_reseal_hint(tmp_path):
+    other = base64.b64decode(generate_keypair()[1])
+    base, merged = submission(tmp_path, project=None, sealed=seal({"project": "owner/alpha"}, other))
+    d = gate(added(F2), "alice", base, merged)
+    assert d.action == "fail" and "python -m kb seal" in d.message
+
+
+def test_sealed_submission_merges(tmp_path):
+    base, merged = sealed_submission(tmp_path)
+    assert gate(added(F2), "alice", base, merged).action == "merge"
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_untracked_project_fails(tmp_path, hidden):
+    spec = {"project": None, "sealed": sealed("someone/else")} if hidden else {"project": "someone/else"}
+    base, merged = submission(tmp_path, **spec)
+    d = gate(added(F2), "alice", base, merged)
+    assert d.action == "fail" and "not a tracked project" in d.message
+
+
+def test_taken_down_project_still_counts(tmp_path):
+    base, merged = sealed_submission(tmp_path, project="owner/gone")
+    make_private(private_for(base), members={"owner/gone": ["alice"]})
+    assert gate(added(F2), "alice", base, merged).action == "merge"
+
+
+def test_sealed_confirmation_merges(tmp_path):
+    base, merged = confirmation(tmp_path, project=None, commit=None,
+                                sealed=sealed("owner/beta", commit="abc1234"))
+    assert gate(added(C1.format("alice")), "alice", base, merged).action == "merge"
+
+
+def test_sealed_report_from_non_member_is_held(tmp_path):
+    base, merged = note_trees(tmp_path, merged_reports=({"project": None, "sealed": sealed("owner/beta")},))
+    d = gate(added(REP), "alice", base, merged)
+    assert (d.action, d.labels) == ("hold", ["needs-maintainer"])
+    assert "not a member of the stated project" in d.message
+
+
+def test_sealed_report_from_member_merges(tmp_path):
+    base, merged = note_trees(tmp_path, merged_reports=({"project": None, "sealed": sealed("owner/alpha")},))
+    assert gate(added(REP), "alice", base, merged).action == "merge"
+
+
+def test_duplicate_sealed_report_is_rejected_without_naming_it(tmp_path):
+    first = {"project": None, "sealed": sealed("owner/alpha")}
+    second = {"project": None, "sealed": sealed("owner/alpha"), "file_name": "alice--2"}
+    base, merged = note_trees(tmp_path, base_reports=(first,), merged_reports=(first, second))
+    d = gate(added("design-notes/DN-0001/alice--2.md"), "alice", base, merged)
+    assert d.action == "fail" and "already reported for this project" in d.message
+    assert "owner/alpha" not in d.message
+
+
+def test_second_project_report_merges(tmp_path):
+    first = {"project": None, "sealed": sealed("owner/alpha")}
+    second = {"project": None, "sealed": sealed("owner/beta"), "file_name": "alice--2"}
+    base, merged = note_trees(tmp_path, base_reports=(first,), merged_reports=(first, second))
+    make_private(private_for(base), members={"owner/alpha": ["alice"], "owner/beta": ["alice"]})
+    assert gate(added("design-notes/DN-0001/alice--2.md"), "alice", base, merged).action == "merge"
+
+
+def _leak_cases(tmp_path):
+    hidden = {"project": None, "sealed": sealed("owner/secret", commit="feedbeef42")}
+    yield "untracked", gate(added(F2), "alice", *submission(tmp_path / "a", project=None,
+                                                             sealed=hidden["sealed"]))
+    base, merged = submission(tmp_path / "b", project=None, sealed=sealed("owner/secret"))
+    make_private(private_for(base), members={"owner/secret": ["alice"]})
+    yield "merge", gate(added(F2), "alice", base, merged)
+    base, merged = confirmation(tmp_path / "c", commit=None, **hidden)
+    make_private(private_for(base), members={"owner/secret": ["alice"]})
+    yield "confirmation", gate(added(C1.format("alice")), "alice", base, merged)
+    base, merged = note_trees(tmp_path / "d", merged_reports=(hidden,))
+    make_private(private_for(base), tracked=("owner/secret",), members={"owner/alpha": ["alice"]})
+    yield "held report", gate(added(REP), "alice", base, merged)
+    base, merged = note_trees(tmp_path / "e", base_reports=(hidden,),
+                              merged_reports=(hidden, {**hidden, "file_name": "alice--2"}))
+    make_private(private_for(base), members={"owner/secret": ["alice"]})
+    yield "duplicate", gate(added("design-notes/DN-0001/alice--2.md"), "alice", base, merged)
+    base, merged = sealed_submission(tmp_path / "f", project="owner/secret")
+    yield "no key", gate(added(F2), "alice", base, merged, key=None)
+    note = {"id": "DN-0002", "author": "alice"}
+    base, merged = trees(tmp_path / "g", {**NOTE_BASE, "notes": [{}]},
+                         {**NOTE_BASE, "notes": [{}, note], "reports": [{"note": "DN-0002", **hidden}]})
+    make_private(private_for(base), tracked=("owner/secret",), members={"owner/alpha": ["alice"]})
+    yield "new note", gate(NEW_NOTE_CHANGES, "alice", base, merged)
+    option = {"options": [*NOTE_DEFAULTS["options"], HOST_HEAP], "body": NOTE_BODY + "\nAnother way.\n"}
+    base, merged = note_trees(tmp_path / "h", merged_reports=({"uses": "host-visible-heap", **hidden},),
+                              merged_note=option)
+    make_private(private_for(base), tracked=("owner/secret",), members={"owner/alpha": ["alice"]})
+    yield "new option", gate([Change("M", NOTE, "100644"), Change("A", REP, "100644")], "alice", base, merged)
+
+
+def test_no_decision_text_names_a_project(tmp_path):
+    for name, decision in _leak_cases(tmp_path):
+        text = json.dumps(asdict(decision))
+        assert "owner/secret" not in text and "feedbeef42" not in text, name
+
+
+def test_cli_gate_reads_private_and_env_key(tmp_path, capsys, monkeypatch):
+    args = cli_files(tmp_path)
+    merged = tmp_path / "merged"
+    path = merged / F2
+    text = path.read_text(encoding="utf-8").replace("project: owner/alpha", "sealed: " + sealed("owner/alpha"))
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setenv("KB_SEAL_KEY", _PRIVATE_B64)
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "merge"
+    monkeypatch.delenv("KB_SEAL_KEY")
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "fail"
+    no_store = [a for a in args if a not in ("--private", str(private_for(tmp_path / "base")))]
+    monkeypatch.setenv("KB_SEAL_KEY", _PRIVATE_B64)
+    assert main(no_store) == 0
+    assert "private store" in json.loads(capsys.readouterr().out)["message"]

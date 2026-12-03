@@ -26,9 +26,10 @@ from kb.members import run as run_members
 from kb.model import Finding
 from kb.load import load_rules
 from kb.notes import find_notes, load_notes, load_reports, next_note_id, option_counts
-from kb.private import EMPTY, project_id
+from kb.private import EMPTY, load_private, project_id
 from kb.query import find, hidden_pending, pending, standing
-from kb.seal import PUBLIC_KEY_FILE, SealError, generate_keypair, load_public_key, seal
+from kb.seal import (PUBLIC_KEY_FILE, SealError, generate_keypair, load_public_key,
+                     private_key_from_env, seal)
 from kb.status import apply, promote, promotions
 from kb.triage import comment_body, render, triage
 
@@ -213,11 +214,25 @@ def _pull_request_inputs(base: Path, merged: Path, changes_file: Path,
     return changes, pr
 
 
-def _gate(base: Path, merged: Path, changes_file: Path, pr_file: Path) -> int:
-    """Print the gate's decision as JSON; exit 1 only when the inputs are unusable."""
+def _seal_key() -> bytes | None:
+    """The private key from the environment; a malformed one counts as missing (the gate fails)."""
+    try:
+        return private_key_from_env()
+    except SealError:
+        return None
+
+
+def _gate(base: Path, merged: Path, changes_file: Path, pr_file: Path,
+          private_dir: Path | None = None) -> int:
+    """Print the gate's decision as JSON; exit 1 only when the inputs are unusable.
+
+    Without `private_dir` the gate fails every pull request (the private store is required).
+    """
     try:
         changes, pr = _pull_request_inputs(base, merged, changes_file, pr_file)
-        decision = decide(classify(changes, base, merged), changes, pr, base, merged)
+        private = load_private(private_dir) if private_dir is not None else EMPTY
+        decision = decide(classify(changes, base, merged), changes, pr, base, merged,
+                          private, _seal_key())
     except UNUSABLE as exc:
         print(f"Cannot decide: {exc}", file=sys.stderr)
         return 1
@@ -340,6 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     keygen = commands.add_parser("keygen", help="write seal-key.pub and print the private key")
     keygen.add_argument("--force", action="store_true", help="replace an existing seal-key.pub")
     gate = commands.add_parser("gate", help="decide a pull request: merge, close, hold or fail")
+    gate.add_argument("--private", type=Path, help="checkout of the private store (required to decide)")
     approvals = commands.add_parser("approvals", help="count a pull request's maintainer approvals")
     triage_cmd = commands.add_parser("triage", help="let the LLM hold a gate decision for a maintainer")
     for cmd in (gate, approvals, triage_cmd):
@@ -404,7 +420,7 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
     if args.command == "members":
         return run_members(root, os.environ.get("GITHUB_TOKEN"), args.write)
     if args.command == "gate":
-        return _gate(args.base, args.merged, args.changes, args.pr)
+        return _gate(args.base, args.merged, args.changes, args.pr, args.private)
     if args.command == "approvals":
         return _approvals(args.base, args.merged, args.changes, args.pr, args.reviews,
                           args.decision)

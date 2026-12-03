@@ -1,7 +1,9 @@
 """The gate: decide whether a classified pull request is merged, closed, held or failed.
 
-Eligibility, Findings, confirmations and rules come from `base` (main). Only the PR's own
-new or changed file is read from `merged`.
+Eligibility, Findings, confirmations and rules come from `base` (main) and from the private
+store (tracked projects and memberships). Only the PR's own new or changed file is read from
+`merged`. A sealed project is read with the private key and never written into a decision: no
+message names a project.
 """
 
 from dataclasses import dataclass
@@ -12,12 +14,13 @@ from kb.changes import (CONFIRMATION, DIGEST, GOVERNANCE, INVALID, NEW_NOTE, NEW
                         Classification)
 from kb.checks import OPTION_ID, validate_repo
 from kb.eligibility import load_eligible, load_maintainers
-from kb.private import EMPTY
+from kb.private import Private
 from kb.errors import DocumentError
 from kb.load import (confirmation_from, digest_from, finding_from, gpu_value, load_confirmations,
-                     load_findings, load_members, load_rules, read_document)
+                     load_findings, load_rules, read_document)
 from kb.model import DesignNote, Finding, Report
-from kb.notes import NONE, note_from, report_account, report_from
+from kb.notes import NONE, load_reports, note_from, report_account, report_from
+from kb.seal import SealError, item_project
 from kb.status import StatusResult, promotable
 
 MERGE, CLOSE, HOLD, FAIL = "merge", "close", "hold", "fail"
@@ -30,8 +33,15 @@ HELD = {
     RULE_CHANGE: ("rule-change", "This changes rules or tooling; it needs maintainer approvals "
                                  "and the owner's approval."),
 }
-ACCESS = ("Only members of a tracked project (members.yml) and accounts listed in CONTRIBUTORS "
+ACCESS = ("Only contributors of a tracked project and accounts listed in CONTRIBUTORS "
           "can submit or confirm Findings. To be added, open an \"Access request\" issue.")
+NO_STORE = ("the gate cannot read the private store; a maintainer must check the configuration "
+            "(nothing was decided)")
+NO_KEY = ("the gate cannot read sealed fields; a maintainer must check the configuration "
+          "(nothing was decided)")
+RESEAL = ("{path}: the sealed field cannot be read; run `python -m kb seal --project <owner/repo>` "
+          "again and replace it")
+UNTRACKED = "{path}: the stated project is not a tracked project"
 
 
 @dataclass(frozen=True)
@@ -99,9 +109,29 @@ def _base_finding(base: Path, finding_id: str) -> Finding:
     raise _Stop(FAIL, f"Finding {finding_id} does not exist on main.")
 
 
-def _eligible(login: str, base: Path, verb: str) -> None:
-    if login.lower() not in load_eligible(base, EMPTY):
+@dataclass(frozen=True)
+class _Store:
+    """What the gate reads outside the public trees: the private store and the sealing key."""
+    private: Private
+    key: bytes | None
+
+
+def _eligible(login: str, base: Path, store: _Store, verb: str) -> None:
+    if login.lower() not in load_eligible(base, store.private):
         raise _Stop(CLOSE, f"@{login} is not eligible to {verb}. {ACCESS}")
+
+
+def _project(item, path: str, store: _Store) -> str:
+    """The item's project id, shown or sealed; it must be a tracked project. Never put in a message."""
+    try:
+        project = item_project(item.project, item.sealed, store.key)
+    except SealError:
+        raise _Stop(FAIL, RESEAL.format(path=path)) from None
+    if project is None:
+        raise _Stop(FAIL, NO_KEY if item.sealed else UNTRACKED.format(path=path))
+    if project not in store.private.projects():
+        raise _Stop(FAIL, UNTRACKED.format(path=path))
+    return project
 
 
 def has_needs_maintainer(pr: PullRequest) -> bool:
@@ -121,8 +151,8 @@ def _id_free(base: Path, finding_id: str) -> None:
 
 
 def _submission(c: Classification, changes: list[Change], pr: PullRequest,
-                base: Path, merged: Path) -> Decision:
-    _eligible(pr.author, base, "submit Findings")
+                base: Path, merged: Path, store: _Store) -> Decision:
+    _eligible(pr.author, base, store, "submit Findings")
     change = _own_file(changes, "findings/")
     finding = finding_from(*read_document(merged / change.path), merged / change.path)
     if finding.author.lower() != pr.author.lower():
@@ -130,6 +160,7 @@ def _submission(c: Classification, changes: list[Change], pr: PullRequest,
                           f"author '{pr.author}'")
     if finding.status != "proposed":
         raise _Stop(FAIL, f"{change.path}: status must be 'proposed', not '{finding.status}'")
+    _project(finding, change.path, store)
     if c.kind == NEW_TOPIC:
         return Decision(HOLD, c.kind, c.finding, [NEW_TOPIC],
                         f"{c.finding} adds the new topic '{finding.topic}'; "
@@ -139,7 +170,7 @@ def _submission(c: Classification, changes: list[Change], pr: PullRequest,
 
 
 def _confirmation(c: Classification, changes: list[Change], pr: PullRequest,
-                  base: Path, merged: Path) -> Decision:
+                  base: Path, merged: Path, store: _Store) -> Decision:
     change = _own_file(changes, "confirmations/")
     file = merged / change.path
     confirmation = confirmation_from(*read_document(file), file)
@@ -147,7 +178,8 @@ def _confirmation(c: Classification, changes: list[Change], pr: PullRequest,
     if file.stem.lower() != login or confirmation.account.lower() != login:
         raise _Stop(FAIL, "a confirmation must be opened by the account it names "
                           f"('{confirmation.account}'), not by '{pr.author}'")
-    _eligible(pr.author, base, "confirm Findings")
+    _eligible(pr.author, base, store, "confirm Findings")
+    _project(confirmation, change.path, store)
     finding = _base_finding(base, c.finding)
     if finding.author.lower() == login:
         raise _Stop(FAIL, f"the author of {c.finding} cannot confirm or dispute it")
@@ -158,11 +190,12 @@ def _confirmation(c: Classification, changes: list[Change], pr: PullRequest,
                                                   "passes every check.")
 
 
-def _promotion(c: Classification, changes: list[Change], base: Path, merged: Path) -> Decision:
+def _promotion(c: Classification, changes: list[Change], base: Path, merged: Path,
+               store: _Store) -> Decision:
     change = _own_file(changes, "findings/")
     new = finding_from(*read_document(merged / change.path), merged / change.path)
     expected = promotable(_base_finding(base, c.finding), load_confirmations(base),
-                          load_eligible(base, EMPTY), load_rules(base))
+                          load_eligible(base, store.private), load_rules(base))
     if expected is None:
         raise _Stop(FAIL, f"{c.finding} is not promotable by the maintainer path on main")
     if StatusResult(new.status, new.scope.gpu) != expected:
@@ -231,34 +264,46 @@ def _open_note(base: Path, note_id: str) -> DesignNote:
 
 
 def _own_report(c: Classification, change: Change, pr: PullRequest, base: Path,
-                merged: Path) -> Report:
-    """The added or edited report of the pull request's author, with the checks every report needs."""
+                merged: Path, store: _Store) -> tuple[Report, str]:
+    """The added or edited report of the pull request's author and its project, with the checks
+    every report needs."""
     login = pr.author.lower()
     report = _report_file(merged, c.report)
     if report.account.lower() != login:
         raise _Stop(FAIL, f"a report must be opened by the account it names ('{report.account}'), "
                           f"not by '{pr.author}'")
-    _eligible(pr.author, base, "report on Design Notes")
+    _eligible(pr.author, base, store, "report on Design Notes")
     _open_note(base, c.note)
+    project = _project(report, c.report, store)
     if change.status == "A":
         stem = Path(c.report).stem.lower()
         folder = base / "design-notes" / c.note
         if folder.is_dir() and any(p.stem.lower() == stem for p in folder.glob("*.md")):
-            raise _Stop(FAIL, f"a report from {report.account} for {report.project} already exists on "
-                              f"{c.note}; edit it instead")
-    return report
+            raise _Stop(FAIL, f"{c.report} already exists on {c.note}; edit it instead")
+    if any(_same_project(other, project, store) for other in load_reports(base)
+           if other.note == c.note and other.account.lower() == login
+           and other.path.name.lower() != Path(c.report).name.lower()):
+        raise _Stop(FAIL, f"you already reported for this project on {c.note}; edit that report")
+    return report, project
 
 
-def _member_or_held(report: Report, pr: PullRequest, base: Path) -> None:
-    members = load_members(base)
-    if pr.author.lower() not in members.get(report.project, set()):
-        raise _Stop(HOLD, f"@{pr.author} is not a member of {report.project}; a maintainer must "
+def _same_project(report: Report, project: str, store: _Store) -> bool:
+    """Whether a report on main states `project`; an unreadable one never matches."""
+    try:
+        return item_project(report.project, report.sealed, store.key) == project
+    except SealError:
+        return False
+
+
+def _member_or_held(project: str, pr: PullRequest, store: _Store) -> None:
+    if not store.private.is_member(pr.author, project):
+        raise _Stop(HOLD, f"@{pr.author} is not a member of the stated project; a maintainer must "
                           "approve this report.", [NEEDS_MAINTAINER])
     _needs_maintainer(pr)
 
 
 def _report(c: Classification, changes: list[Change], pr: PullRequest,
-            base: Path, merged: Path) -> Decision:
+            base: Path, merged: Path, store: _Store) -> Decision:
     change = changes[0]
     owner = report_account(base, c.report)
     if owner is not None and owner != pr.author.lower():
@@ -270,19 +315,20 @@ def _report(c: Classification, changes: list[Change], pr: PullRequest,
                           "2 approvals")
     if change.status == "D":
         return Decision(MERGE, REPORT, None, [], f"@{pr.author} removes their own report on {c.note}.")
-    report = _own_report(c, change, pr, base, merged)
-    _member_or_held(report, pr, base)
+    _, project = _own_report(c, change, pr, base, merged, store)
+    _member_or_held(project, pr, store)
     return Decision(MERGE, REPORT, None, [], f"The report on {c.note} passes every check.")
 
 
 def _new_note(c: Classification, changes: list[Change], pr: PullRequest,
-              base: Path, merged: Path) -> Decision:
+              base: Path, merged: Path, store: _Store) -> Decision:
     note, report = _note_file(merged, c.note), _report_file(merged, c.report)
     login = pr.author.lower()
     if note.author.lower() != login or report.account.lower() != login:
         raise _Stop(FAIL, f"the note's author and its first report must be the pull request's author "
                           f"'{pr.author}'")
-    _eligible(pr.author, base, "open Design Notes")
+    _eligible(pr.author, base, store, "open Design Notes")
+    project = _project(report, c.report, store)
     if note.status != "open":
         raise _Stop(FAIL, f"a new note must be open, not '{note.status}'")
     if old := [o.id for o in note.options if o.state != "current"]:
@@ -290,20 +336,20 @@ def _new_note(c: Classification, changes: list[Change], pr: PullRequest,
     message = (f"{c.note} is a new Design Note; a maintainer checks that its question and options "
                "are neutral.")
     labels = [DESIGN_NOTE]
-    if login not in load_members(base).get(report.project, set()):
+    if not store.private.is_member(login, project):
         labels.append(NEEDS_MAINTAINER)
-        message += f" @{pr.author} is not a member of {report.project}."
+        message += f" @{pr.author} is not a member of the stated project."
     return Decision(HOLD, NEW_NOTE, None, labels, message)
 
 
 def _new_option(c: Classification, changes: list[Change], pr: PullRequest,
-                base: Path, merged: Path) -> Decision:
+                base: Path, merged: Path, store: _Store) -> Decision:
     owner = report_account(base, c.report)
     if owner is not None and owner != pr.author.lower():
         raise _Stop(FAIL, "only the report's author may change it; a maintainer may redact it with "
                           "2 approvals")
     change = next(ch for ch in changes if ch.path == c.report)
-    report = _own_report(c, change, pr, base, merged)
+    report, project = _own_report(c, change, pr, base, merged, store)
     listed = {o.id for o in _note_file(base, c.note).options}
     appended = [o for o in _note_file(merged, c.note).options if o.id not in listed]
     if bad := [o.id for o in appended if o.state != "current" or o.superseded_by is not None]:
@@ -313,9 +359,9 @@ def _new_option(c: Classification, changes: list[Change], pr: PullRequest,
     message = (f"This report adds the option {', '.join(o.id for o in appended)} to {c.note}; "
                "a maintainer must approve it.")
     labels = [DESIGN_NOTE]
-    if pr.author.lower() not in load_members(base).get(report.project, set()):
+    if not store.private.is_member(pr.author, project):
         labels.append(NEEDS_MAINTAINER)
-        message += f" @{pr.author} is not a member of {report.project}."
+        message += f" @{pr.author} is not a member of the stated project."
     return Decision(HOLD, NEW_OPTION, None, labels, message)
 
 
@@ -337,7 +383,9 @@ def _note_id_free(base: Path, note_id: str) -> None:
 
 
 def _decide(c: Classification, changes: list[Change], pr: PullRequest,
-            base: Path, merged: Path) -> Decision:
+            base: Path, merged: Path, store: _Store) -> Decision:
+    if not store.private.configured:
+        raise _Stop(FAIL, NO_STORE)
     if c.kind == INVALID:
         raise _Stop(FAIL, "\n".join(c.problems))
     if c.kind in {SUBMISSION, NEW_TOPIC}:
@@ -349,19 +397,19 @@ def _decide(c: Classification, changes: list[Change], pr: PullRequest,
     if problems := _touched_problems(changes, merged):
         raise _Stop(FAIL, "\n".join(problems))
     if c.kind in {SUBMISSION, NEW_TOPIC}:
-        return _submission(c, changes, pr, base, merged)
+        return _submission(c, changes, pr, base, merged, store)
     if c.kind == CONFIRMATION:
-        return _confirmation(c, changes, pr, base, merged)
+        return _confirmation(c, changes, pr, base, merged, store)
     if c.kind == PROMOTION:
-        return _promotion(c, changes, base, merged)
+        return _promotion(c, changes, base, merged, store)
     if c.kind == DIGEST:
         return _digest(changes, base, merged)
     if c.kind == REPORT:
-        return _report(c, changes, pr, base, merged)
+        return _report(c, changes, pr, base, merged, store)
     if c.kind == NEW_NOTE:
-        return _new_note(c, changes, pr, base, merged)
+        return _new_note(c, changes, pr, base, merged, store)
     if c.kind == NEW_OPTION:
-        return _new_option(c, changes, pr, base, merged)
+        return _new_option(c, changes, pr, base, merged, store)
     if c.kind == NOTE_CHANGE:
         return _note_change(c, base, merged)
     if c.kind in HELD:
@@ -371,9 +419,13 @@ def _decide(c: Classification, changes: list[Change], pr: PullRequest,
 
 
 def decide(c: Classification, changes: list[Change], pr: PullRequest,
-           base: Path, merged: Path) -> Decision:
-    """What the gate does with the pull request: merge, close, hold or fail."""
+           base: Path, merged: Path, private: Private, key: bytes | None) -> Decision:
+    """What the gate does with the pull request: merge, close, hold or fail.
+
+    Without a configured private store it fails (nothing is merged or closed); a sealed project
+    needs `key`.
+    """
     try:
-        return _decide(c, changes, pr, Path(base), Path(merged))
+        return _decide(c, changes, pr, Path(base), Path(merged), _Store(private, key))
     except _Stop as stop:
         return Decision(stop.action, c.kind, c.finding, stop.labels, stop.message)
