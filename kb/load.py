@@ -151,27 +151,6 @@ def load_rules(root: Path) -> Rules:
         raise DocumentError(path, f"missing or invalid rule: {exc}") from exc
 
 
-def load_members(root: Path) -> dict[str, set[str]]:
-    """Project name -> lowercased logins, from members.yml (empty when the file is missing)."""
-    path = Path(root) / "members.yml"
-    if not path.is_file():
-        return {}
-    data = _read_yaml(path) or {}
-    return {str(project): {str(login).lower() for login in logins or []}
-            for project, logins in data.items()}
-
-
 def load_topics(root: Path) -> set[str]:
     data = _read_yaml(Path(root) / "topics.yml") or []
     return {str(t) for t in data}
-
-
-def load_tracked_projects(root: Path) -> list[dict]:
-    """The entries of tracked-projects.yml that have a name and a repo."""
-    data = _read_yaml(Path(root) / "tracked-projects.yml") or []
-    return [p for p in data if isinstance(p, dict) and "name" in p and "repo" in p]
-
-
-def load_projects(root: Path) -> set[str]:
-    data = _read_yaml(Path(root) / "tracked-projects.yml") or []
-    return {str(p["name"]) for p in data if isinstance(p, dict) and "name" in p}

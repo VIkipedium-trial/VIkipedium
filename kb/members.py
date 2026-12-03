@@ -1,4 +1,9 @@
-"""Generate members.yml from the contributors of the tracked repositories."""
+"""The membership snapshot in the private store: who has merged work in each tracked repository.
+
+Add-only: a login stays a member of a project after the repository is blocked (HTTP 451),
+deleted or dropped from the tracked list. Removal is a manual owner action. Runs in the private
+repository; nothing here is public.
+"""
 
 import json
 import re
@@ -9,10 +14,13 @@ from pathlib import Path
 
 import yaml
 
-from kb.load import load_tracked_projects
+from kb.private import load_private
 
 API = "https://api.github.com"
 NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
+MEMBERS_FILE = "members.yml"
+HEADER = ("# Membership snapshot: refreshed by `python -m kb members --write`, add-only.\n"
+          "# A login is removed only by hand.\n")
 
 
 def github_contributors(repo: str, token: str | None, opener=urllib.request.urlopen) -> list[str]:
@@ -32,40 +40,30 @@ def github_contributors(repo: str, token: str | None, opener=urllib.request.urlo
     return logins
 
 
-def build_members(projects: list[dict], contributors: Callable[[str], list[str]],
-                  current: dict) -> dict[str, list[str]]:
-    """Project name -> sorted lowercased logins; a project that fails keeps its current list."""
-    result: dict[str, list[str]] = {}
+def build_members(projects: list[str], contributors: Callable[[str], list[str]],
+                  current: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Project id -> sorted lowercased logins: the current lists plus what each project's
+    contributors are now. A project that fails (HTTP 451, 404, network) keeps its list."""
+    result = {str(p): {str(login).lower() for login in logins or []} for p, logins in current.items()}
     for project in projects:
-        name, repo = str(project["name"]), str(project["repo"])
-        existing = [str(login) for login in current.get(name) or []]
         try:
-            logins = {login.lower() for login in contributors(repo)}
-        except (OSError, ValueError) as exc:
-            print(f"warning: {repo}: {exc}; keeping the current list for {name}", file=sys.stderr)
-            result[name] = existing
+            fetched = {login.lower() for login in contributors(project)}
+        except (OSError, ValueError) as exc:  # this runs in the private repository only
+            print(f"warning: {project}: {exc}; keeping its current list", file=sys.stderr)
             continue
-        logins |= {login for login in existing if login.lower().startswith("sample-")}
-        result[name] = sorted(logins)
-    return result
+        result[project] = result.get(project, set()) | fetched
+    return {project: sorted(logins) for project, logins in sorted(result.items())}
 
 
-def render(members: dict[str, list[str]], header: str) -> str:
-    return header + yaml.safe_dump(members, sort_keys=False, default_flow_style=False)
-
-
-def run(root: Path, token: str | None, write: bool,
+def run(private_root: Path, token: str | None, write: bool,
         contributors: Callable[[str], list[str]] | None = None) -> int:
-    path = root / "members.yml"
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
-    current = yaml.safe_load(text) or {}
-    members = build_members(
-        load_tracked_projects(root),
-        contributors or (lambda repo: github_contributors(repo, token)), current)
-    output = render(members, header)
+    path = Path(private_root) / MEMBERS_FILE
+    current = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None) or {}
+    members = build_members(sorted(load_private(private_root).tracked),
+                            contributors or (lambda repo: github_contributors(repo, token)), current)
+    output = HEADER + yaml.safe_dump(members, sort_keys=False, default_flow_style=False)
     if write:
-        path.write_text(output, encoding="utf-8")
+        path.write_text(output, encoding="utf-8", newline="\n")
     else:
-        print(output, end="")
+        print(f"{len(members)} projects, {sum(map(len, members.values()))} memberships")
     return 0

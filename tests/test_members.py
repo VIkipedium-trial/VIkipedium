@@ -3,33 +3,49 @@ import json
 
 import pytest
 
-from kb.members import build_members, github_contributors
+from urllib.error import HTTPError
 
-PROJECTS = [{"name": "owner/alpha", "repo": "ivall/xcl"}, {"name": "owner/beta", "repo": "a/b"}]
+import yaml
+
+from kb.members import build_members, github_contributors, run
+from tests.helpers import make_private
+
+PROJECTS = ["owner/alpha", "owner/beta"]
 
 
 def test_members_from_contributors():
-    logins = {"ivall/xcl": ["Zed", "alice"], "a/b": ["Bob"]}
+    logins = {"owner/alpha": ["Zed", "alice"], "owner/beta": ["Bob"]}
     result = build_members(PROJECTS, lambda repo: logins[repo], {})
     assert result == {"owner/alpha": ["alice", "zed"], "owner/beta": ["bob"]}
 
 
-def test_sample_logins_are_kept():
-    current = {"owner/alpha": ["sample-a", "old"], "owner/beta": []}
-    result = build_members(PROJECTS, lambda repo: ["Alice"], current)
-    assert result["owner/alpha"] == ["alice", "sample-a"]
-    assert result["owner/beta"] == ["alice"]
+def test_members_add_only():
+    current = {"owner/alpha": ["old", "Alice"]}
+    result = build_members(PROJECTS, lambda repo: ["alice", "new"], current)
+    assert result["owner/alpha"] == ["alice", "new", "old"]
 
 
-def test_failed_project_keeps_current_list():
+def test_unreachable_repo_keeps_members():
     def contributors(repo):
-        if repo == "a/b":
-            raise OSError("404")
+        if repo == "owner/beta":
+            raise HTTPError("https://api.github.com/repos/owner/beta/contributors", 451,
+                            "Unavailable For Legal Reasons", None, None)
         return ["alice"]
 
-    current = {"owner/beta": ["sample-d", "kept"]}
-    result = build_members(PROJECTS, contributors, current)
-    assert result == {"owner/alpha": ["alice"], "owner/beta": ["sample-d", "kept"]}
+    result = build_members(PROJECTS, contributors, {"owner/beta": ["kept"]})
+    assert result == {"owner/alpha": ["alice"], "owner/beta": ["kept"]}
+
+
+def test_dropped_project_keeps_members():
+    result = build_members(["owner/alpha"], lambda repo: ["alice"], {"owner/gone": ["bob"]})
+    assert result == {"owner/alpha": ["alice"], "owner/gone": ["bob"]}
+
+
+def test_run_writes_the_private_store(tmp_path):
+    store = make_private(tmp_path / "store", tracked=("owner/alpha",), members={"owner/gone": ["bob"]})
+    assert run(store, None, True, contributors=lambda repo: ["Alice"]) == 0
+    assert yaml.safe_load((store / "members.yml").read_text(encoding="utf-8")) == {
+        "owner/alpha": ["alice"], "owner/gone": ["bob"]}
 
 
 class FakeResponse(io.BytesIO):

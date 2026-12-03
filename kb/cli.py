@@ -340,6 +340,26 @@ def _seal(root: Path, project: str, commit: str | None, account: str) -> int:
     return 0
 
 
+def _tracked_sync(private_dir: Path, write: bool) -> int:
+    """Print what the sync adds, removes and skips; --write rewrites tracked.yml."""
+    import kb.tracked as tracked  # looked up at call time, so tests can replace fetch_yaml
+    try:
+        selected, skipped = tracked.select_repos([tracked.fetch_yaml(u) for u in tracked.VIGIL_LISTS])
+        result = tracked.sync(private_dir, selected, date.today().isoformat(), write=write)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for pid in result.added:
+        print(f"added {pid}")
+    for pid in result.removed:
+        print(f"removed {pid}")
+    for repo in skipped:
+        print(f"skipped {repo} (not a GitHub repository)")
+    if not result.changed:
+        print("tracked.yml unchanged")
+    return 0
+
+
 def _keygen(root: Path, force: bool) -> int:
     path = root / PUBLIC_KEY_FILE
     if path.exists() and not force:
@@ -368,8 +388,12 @@ def build_parser() -> argparse.ArgumentParser:
     counts_cmd.add_argument("--write", action="store_true", help="write counts.yml")
     next_id = commands.add_parser("next-id", help="print the next free Finding id")
     next_id.add_argument("--note", action="store_true", help="the next free Design Note id instead")
-    members = commands.add_parser("members", help="generate members.yml from GitHub")
+    members = commands.add_parser("members", help="refresh members.yml in the private store (add-only)")
+    members.add_argument("--private", type=Path, required=True, help="the private store")
     members.add_argument("--write", action="store_true", help="write members.yml")
+    tracked_cmd = commands.add_parser("tracked-sync", help="sync tracked.yml with VIgil's lists")
+    tracked_cmd.add_argument("--private", type=Path, required=True, help="the private store")
+    tracked_cmd.add_argument("--write", action="store_true", help="write tracked.yml")
     commands.add_parser("launch-check", help="fail while sample data remains")
     seal_cmd = commands.add_parser("seal", help="print the sealed value of a project (and commit)")
     seal_cmd.add_argument("--project", required=True, help="the GitHub repository, owner/repo")
@@ -444,7 +468,9 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
     if args.command == "next-id":
         return _next_id(root, args.note)
     if args.command == "members":
-        return run_members(root, os.environ.get("GITHUB_TOKEN"), args.write)
+        return run_members(args.private, os.environ.get("GITHUB_TOKEN"), args.write)
+    if args.command == "tracked-sync":
+        return _tracked_sync(args.private, args.write)
     if args.command == "gate":
         return _gate(args.base, args.merged, args.changes, args.pr, args.private)
     if args.command == "approvals":
