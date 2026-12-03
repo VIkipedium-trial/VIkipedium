@@ -127,20 +127,24 @@ def load_digests(root: Path) -> list[Digest]:
     return [digest_from(m, b, p) for p, m, b in _documents(Path(root) / "digests")]
 
 
+REMOVED_RULES = {"community_min_origins", "digest_min_projects"}
+
+
 def load_rules(root: Path) -> Rules:
     path = Path(root) / "rules.yml"
     data = _read_yaml(path)
+    if isinstance(data, dict) and (stale := sorted(set(data) & REMOVED_RULES)):
+        raise DocumentError(path, f"rule removed in plan 7: {', '.join(stale)}")
     try:
         return Rules(
             community_confirmations=int(data["community_confirmations"]),
-            community_min_origins=int(data["community_min_origins"]),
             broad_scope_min_vendors=int(data["broad_scope_min_vendors"]),
             maintainer_path_confirmations=int(data["maintainer_path_confirmations"]),
             maintainer_approvals=int(data["maintainer_approvals"]),
             held_approvals=int(data["held_approvals"]),
             owner=str(data["owner"]).lower(),
             digest_min_findings=int(data["digest_min_findings"]),
-            digest_min_projects=int(data["digest_min_projects"]),
+            digest_min_authors=int(data["digest_min_authors"]),
             design_decline_min_projects=int(data["design_decline_min_projects"]),
         )
     except (TypeError, KeyError, ValueError) as exc:

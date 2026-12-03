@@ -2,20 +2,26 @@ from kb.digests import digest_path, proposals, review_needed, set_under_review
 from kb.load import load_digests
 from tests.helpers import RULES_YML, make_repo
 
-PROJECTS = ("owner/alpha", "owner/gamma", "owner/beta")
+AUTHORS = ("author1", "author2", "author3")
 
 
-def confirmed(n, projects=PROJECTS, start=1, topic="memory/placement", **extra):
+def confirmed(n, authors=AUTHORS, start=1, topic="memory/placement", **extra):
     return [{"id": f"F-{start + i:04d}", "status": "confirmed", "topic": topic,
-             "project": projects[i % len(projects)], **extra} for i in range(n)]
+             "author": authors[i % len(authors)], **extra} for i in range(n)]
 
 
 def topics(root):
     return [p.topic for p in proposals(root)]
 
 
+def test_digest_needs_three_authors(tmp_path):
+    assert topics(make_repo(tmp_path / "x", findings=confirmed(4, ("author1", "AUTHOR1", "author2")))) == []
+    one_project = [{**f, "project": "owner/alpha"} for f in confirmed(4)]
+    assert topics(make_repo(tmp_path / "y", findings=one_project)) == ["memory/placement"]
+
+
 def test_proposal_needs_both_thresholds(tmp_path):
-    assert topics(make_repo(tmp_path / "a", findings=confirmed(4, PROJECTS[:2]))) == []
+    assert topics(make_repo(tmp_path / "a", findings=confirmed(4, AUTHORS[:2]))) == []
     assert topics(make_repo(tmp_path / "b", findings=confirmed(4))) == ["memory/placement"]
     assert topics(make_repo(tmp_path / "c", findings=confirmed(3))) == []
 

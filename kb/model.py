@@ -92,12 +92,11 @@ class Report:
 @dataclass(frozen=True)
 class Rules:
     community_confirmations: int
-    community_min_origins: int
     broad_scope_min_vendors: int
     maintainer_path_confirmations: int
     maintainer_approvals: int
     held_approvals: int
     owner: str
     digest_min_findings: int
-    digest_min_projects: int
+    digest_min_authors: int
     design_decline_min_projects: int

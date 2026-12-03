@@ -99,11 +99,16 @@ def test_pending_review_is_ignored():
 
 # --- counting ---
 
-def test_member_of_source_project_does_not_count_for_promotion(tmp_path):
-    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"owner/alpha": ["M2"]})
+def test_confirmer_approval_does_not_count(tmp_path):
+    result = run(tmp_path, PROMOTION, approved("m1", "m2"), confirmations=[{"account": "M2"}])
     assert isinstance(result, ApprovalResult)
     assert (result.ok, result.approvers, result.need) == (False, ["m1"], 2)
     assert result.message == "1 of 2 maintainer approvals"
+
+
+def test_member_of_source_project_approval_now_counts(tmp_path):
+    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"owner/alpha": ["M2"]})
+    assert (result.ok, result.approvers) == (True, ["m1", "m2"])
 
 
 def test_promotion_with_two_independent_maintainers_passes(tmp_path):

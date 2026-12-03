@@ -60,16 +60,16 @@ REPORT_BODY = "In owner/alpha we track placement; it works on NVIDIA cards.\n"
 
 
 RULES_YML = (
-    "community_confirmations: 4\ncommunity_min_origins: 2\nbroad_scope_min_vendors: 2\n"
+    "community_confirmations: 4\nbroad_scope_min_vendors: 2\n"
     "maintainer_path_confirmations: 2\nmaintainer_approvals: 2\nheld_approvals: 1\nowner: bgschf\n"
-    "digest_min_findings: 4\ndigest_min_projects: 3\ndesign_decline_min_projects: 2\n"
+    "digest_min_findings: 4\ndigest_min_authors: 3\ndesign_decline_min_projects: 2\n"
 )
 
 
 def rules(**overrides) -> Rules:
-    values = {"community_confirmations": 4, "community_min_origins": 2, "broad_scope_min_vendors": 2,
+    values = {"community_confirmations": 4, "broad_scope_min_vendors": 2,
               "maintainer_path_confirmations": 2, "maintainer_approvals": 2, "held_approvals": 1,
-              "owner": "bgschf", "digest_min_findings": 4, "digest_min_projects": 3,
+              "owner": "bgschf", "digest_min_findings": 4, "digest_min_authors": 3,
               "design_decline_min_projects": 2}
     return Rules(**{**values, **overrides})
 

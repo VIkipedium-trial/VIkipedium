@@ -217,8 +217,17 @@ def test_show_prints_standing(tmp_path, capsys):
     assert main(["show", "F-0001"], root) == 0
     out = capsys.readouterr().out
     assert "findings/memory/placement/F-0001.md" in out
-    assert "alice nvidia owner/alpha" in out and "stranger nvidia owner/alpha (not eligible)" in out
+    assert "alice nvidia owner/alpha" in out and "stranger nvidia owner/alpha" in out
+    assert "not eligible" not in out and "origins" not in out
     assert "next: " in out
+
+
+def test_show_prints_undisclosed_for_a_sealed_confirmation(tmp_path, capsys):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}],
+                     confirmations=[{"account": "alice", "project": None, "commit": None,
+                                     "sealed": "QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD"}])
+    assert main(["show", "F-0001"], root) == 0
+    assert "alice nvidia undisclosed" in capsys.readouterr().out
 
 
 def test_show_unknown_id_exit_1(tmp_path, capsys):
@@ -229,19 +238,16 @@ def test_show_unknown_id_exit_1(tmp_path, capsys):
         assert bad in err and "Traceback" not in err
 
 
-def test_eligible_exit_codes(tmp_path, capsys):
-    root = make_repo(tmp_path, members={"owner/alpha": ["bob"]}, maintainers=["bob"])
-    assert main(["eligible", "Bob"], root) == 0
-    assert capsys.readouterr().out.strip() == "eligible (origins: owner/alpha; maintainer)"
-    assert main(["eligible", "nobody"], root) == 1
-    assert "request access" in capsys.readouterr().out
+def test_eligible_command_is_gone(tmp_path):
+    with pytest.raises(SystemExit):
+        main(["eligible", "bob"], make_repo(tmp_path))
 
 
 def test_query_commands_write_nothing(tmp_path):
     root = make_repo(tmp_path, findings=[{"id": "F-0001"}], confirmations=[{"account": "alice"}],
                      contributors=["alice"])
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
-    for argv in (["find"], ["pending", "--login", "alice"], ["show", "F-0001"], ["eligible", "alice"]):
+    for argv in (["find"], ["pending", "--login", "alice"], ["show", "F-0001"]):
         main(argv, root)
     assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
@@ -259,19 +265,12 @@ def test_comment_command(tmp_path, capsys):
     assert capsys.readouterr().out.rstrip("\n") == "Held."
 
 
-def test_eligible_reports_a_maintainer_who_is_not_eligible(tmp_path, capsys):
-    root = make_repo(tmp_path, maintainers=["mia"])
-    assert main(["eligible", "Mia"], root) == 1
-    assert capsys.readouterr().out.strip() == "not eligible: request access (see RULES.md); maintainer"
-
-
-def test_show_prints_origins_and_vendors(tmp_path, capsys):
+def test_show_prints_vendors(tmp_path, capsys):
     root = make_repo(tmp_path, findings=[{"id": "F-0001"}],
-                     confirmations=[{"account": "alice"}, {"account": "bob", "gpu": "amd"}],
-                     members={"owner/alpha": ["alice"]}, contributors=["bob"])
+                     confirmations=[{"account": "alice"}, {"account": "bob", "gpu": "amd"}])
     main(["show", "F-0001"], root)
     out = capsys.readouterr().out
-    assert "origins: outside, owner/alpha" in out and "vendors: amd, nvidia" in out
+    assert "vendors: amd, nvidia" in out and "origins" not in out
 
 
 def test_find_rejects_unknown_status_and_gpu(tmp_path):
@@ -294,8 +293,8 @@ def test_status_write_puts_digest_under_review(tmp_path, capsys):
 
 
 def test_cli_digest_proposals_lists_topics(tmp_path, capsys):
-    findings = [{"id": f"F-000{i}", "status": "confirmed", "project": p}
-                for i, p in enumerate(("owner/alpha", "owner/beta", "owner/gamma", "owner/alpha"), 1)]
+    findings = [{"id": f"F-000{i}", "status": "confirmed", "author": a}
+                for i, a in enumerate(("author1", "author2", "author3", "author1"), 1)]
     assert main(["digest-proposals"], make_repo(tmp_path, findings=findings)) == 0
     assert capsys.readouterr().out.split() == ["memory/placement"]
 

@@ -45,7 +45,7 @@ def proposals(root: Path) -> list[Proposal]:
         current = digests.get(topic)
         if current is None:
             if (len(confirmed) >= rules.digest_min_findings
-                    and len({f.project for f in confirmed}) >= rules.digest_min_projects):
+                    and len({f.author.lower() for f in confirmed}) >= rules.digest_min_authors):
                 found.append(Proposal(topic, confirmed, None))
         elif current.status == UNDER_REVIEW or (current.status == ADOPTED
                                                 and {f.id for f in confirmed} - set(current.findings)):

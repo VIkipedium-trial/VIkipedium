@@ -41,3 +41,22 @@ def test_load_rules_requires_owner(tmp_path):
     (root / "rules.yml").write_text(RULES_YML.replace("owner: bgschf\n", ""), encoding="utf-8")
     with pytest.raises(DocumentError, match="owner"):
         load_rules(root)
+
+
+def test_rules_without_origins_load(tmp_path):
+    from kb.load import load_rules
+    from tests.helpers import rules
+    root = make_repo(tmp_path)
+    assert load_rules(root) == rules()
+    assert rules().digest_min_authors == 3
+
+
+def test_old_rules_keys_are_rejected(tmp_path):
+    import pytest
+    from kb.errors import DocumentError
+    from kb.load import load_rules
+    root = make_repo(tmp_path)
+    with (root / "rules.yml").open("a", encoding="utf-8") as f:
+        f.write("community_min_origins: 2" + chr(10))
+    with pytest.raises(DocumentError, match="community_min_origins"):
+        load_rules(root)

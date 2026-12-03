@@ -5,9 +5,9 @@ from pathlib import Path
 
 from kb import frontmatter
 from kb.eligibility import load_eligible
-from kb.private import EMPTY
-from kb.load import gpu_value, load_confirmations, load_findings, load_members, load_rules
+from kb.load import gpu_value, load_confirmations, load_findings, load_rules
 from kb.model import Confirmation, Finding, Rules
+from kb.private import Private
 
 STICKY = {"retired", "disputed"}
 
@@ -25,11 +25,15 @@ def narrow(scope: tuple[str, ...], vendors: set[str], rules: Rules) -> tuple[str
 
 
 def _counted(finding: Finding, confirmations: list[Confirmation],
-             eligible: set[str]) -> list[Confirmation]:
+             eligible: set[str] | None) -> list[Confirmation]:
+    """Confirmations of the Finding by eligible accounts other than its author.
+
+    `eligible=None` is a clone's view: every account counts (the gate admitted it).
+    """
     author = finding.author.lower()
     return [c for c in confirmations
             if c.finding == finding.id
-            and c.account.lower() in eligible
+            and (eligible is None or c.account.lower() in eligible)
             and c.account.lower() != author]
 
 
@@ -38,7 +42,7 @@ def _disputed(counted: list[Confirmation]) -> bool:
 
 
 def in_scope(finding: Finding, confirmations: list[Confirmation],
-             eligible: set[str]) -> dict[str, Confirmation]:
+             eligible: set[str] | None) -> dict[str, Confirmation]:
     """Counted confirmations within the Finding's scope, one per login."""
     found: dict[str, Confirmation] = {}
     for c in _counted(finding, confirmations, eligible):
@@ -47,8 +51,8 @@ def in_scope(finding: Finding, confirmations: list[Confirmation],
     return found
 
 
-def compute(finding: Finding, confirmations: list[Confirmation], eligible: set[str],
-            members: dict[str, set[str]], rules: Rules) -> StatusResult:
+def compute(finding: Finding, confirmations: list[Confirmation], eligible: set[str] | None,
+            rules: Rules) -> StatusResult:
     current = StatusResult(finding.status, finding.scope.gpu)
     if finding.status in STICKY:
         return current
@@ -60,24 +64,22 @@ def compute(finding: Finding, confirmations: list[Confirmation], eligible: set[s
         return current
 
     confirming = in_scope(finding, confirmations, eligible)
-    found = set().union(*(origins(login, members) for login in confirming))
-    if (len(confirming) >= rules.community_confirmations
-            and len(found) >= rules.community_min_origins):
+    if len(confirming) >= rules.community_confirmations:
         vendors = {c.gpu for c in confirming.values()}
         return StatusResult("confirmed", narrow(finding.scope.gpu, vendors, rules))
 
     return current
 
 
-def promotable(finding: Finding, confirmations: list[Confirmation], eligible: set[str],
-               members: dict[str, set[str]], rules: Rules) -> StatusResult | None:
+def promotable(finding: Finding, confirmations: list[Confirmation], eligible: set[str] | None,
+               rules: Rules) -> StatusResult | None:
     """The result of promoting a proposed Finding by the maintainer path, or None."""
     if finding.status != "proposed" or _disputed(_counted(finding, confirmations, eligible)):
         return None
     confirming = in_scope(finding, confirmations, eligible)
     if len(confirming) < rules.maintainer_path_confirmations:
         return None
-    if compute(finding, confirmations, eligible, members, rules).status == "confirmed":
+    if compute(finding, confirmations, eligible, rules).status == "confirmed":
         return None
     vendors = {c.gpu for c in confirming.values()}
     return StatusResult("confirmed", narrow(finding.scope.gpu, vendors, rules))
@@ -91,19 +93,18 @@ def _write(finding: Finding, result: StatusResult) -> None:
     finding.path.write_text(updated, encoding="utf-8", newline="\n")
 
 
-def apply(root: Path, write: bool = True) -> list[str]:
+def apply(root: Path, private: Private, write: bool = True) -> list[str]:
     """Rewrite status and scope.gpu of every Finding whose result changed; return their ids.
 
     With write=False nothing is written; the ids that would change are returned.
     """
     root = Path(root)
     confirmations = load_confirmations(root)
-    eligible = load_eligible(root, EMPTY)
-    members = load_members(root)
+    eligible = load_eligible(root, private)
     rules = load_rules(root)
     changed = []
     for finding in load_findings(root):
-        result = compute(finding, confirmations, eligible, members, rules)
+        result = compute(finding, confirmations, eligible, rules)
         if result == StatusResult(finding.status, finding.scope.gpu):
             continue
         changed.append(finding.id)
@@ -113,23 +114,23 @@ def apply(root: Path, write: bool = True) -> list[str]:
     return changed
 
 
-def promotions(root: Path) -> list[str]:
+def promotions(root: Path, private: Private) -> list[str]:
     """Ids of the Findings that the maintainer path could promote now."""
     root = Path(root)
-    confirmations, eligible = load_confirmations(root), load_eligible(root, EMPTY)
-    members, rules = load_members(root), load_rules(root)
+    confirmations, eligible = load_confirmations(root), load_eligible(root, private)
+    rules = load_rules(root)
     return [f.id for f in load_findings(root)
-            if promotable(f, confirmations, eligible, members, rules)]
+            if promotable(f, confirmations, eligible, rules)]
 
 
-def promote(root: Path, finding_id: str) -> bool:
+def promote(root: Path, private: Private, finding_id: str) -> bool:
     """Write the promotion into the Finding file; False when it is not promotable."""
     root = Path(root)
     result = None
     for finding in load_findings(root):
         if finding.id == finding_id:
-            result = promotable(finding, load_confirmations(root), load_eligible(root, EMPTY),
-                                load_members(root), load_rules(root))
+            result = promotable(finding, load_confirmations(root), load_eligible(root, private),
+                                load_rules(root))
             if result:
                 _write(finding, result)
     return result is not None

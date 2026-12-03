@@ -3,7 +3,7 @@
 | approvals --base DIR --merged DIR --changes FILE --pr FILE --reviews FILE [--decision FILE]
 | triage --base DIR --merged DIR --changes FILE --pr FILE --decision FILE
 | find [TERM...] [--status S] [--topic T] [--gpu V] | pending --login L [--topic T] [--gpu V]
-| show ID | eligible LOGIN | comment --decision FILE [--previous FILE]"""
+| show ID | comment --decision FILE [--previous FILE] | seal --project ID [--commit SHA] | keygen"""
 
 import argparse
 import json
@@ -26,8 +26,8 @@ from kb.members import run as run_members
 from kb.model import Finding
 from kb.load import load_rules
 from kb.notes import find_notes, load_notes, load_reports, next_note_id, option_counts
-from kb.private import project_id
-from kb.query import eligibility, find, hidden_pending, pending, standing
+from kb.private import EMPTY, project_id
+from kb.query import find, hidden_pending, pending, standing
 from kb.seal import PUBLIC_KEY_FILE, SealError, generate_keypair, load_public_key, seal
 from kb.status import apply, promote, promotions
 from kb.triage import comment_body, render, triage
@@ -51,7 +51,7 @@ def _status(root: Path, write: bool) -> int:
         print(f"Repository is invalid ({len(problems)} problems); run 'python -m kb validate'.")
         return 1
     try:
-        changed = apply(root, write=write)
+        changed = apply(root, EMPTY, write=write)
     except DocumentError as exc:
         print(f"Cannot count statuses: {exc}")
         return 1
@@ -64,13 +64,13 @@ def _status(root: Path, write: bool) -> int:
 
 
 def _promotions(root: Path) -> int:
-    for finding_id in promotions(root):
+    for finding_id in promotions(root, EMPTY):
         print(finding_id)
     return 0
 
 
 def _promote(root: Path, finding_id: str) -> int:
-    if promote(root, finding_id):
+    if promote(root, EMPTY, finding_id):
         print(f"{finding_id} promoted")
         return 0
     print(f"{finding_id} is not promotable")
@@ -111,26 +111,21 @@ def _show(root: Path, finding_id: str) -> int:
     print(_line(s.finding))
     print("counted:")
     for c in s.counted:
-        print(f"  {c.account} {c.gpu} {c.project}")
+        print(f"  {c.account} {c.gpu} {_shown(c)}")
     print("not counted:")
     for c, reason in s.not_counted:
-        print(f"  {c.account} {c.gpu} {c.project} ({reason})")
+        print(f"  {c.account} {c.gpu} {_shown(c)} ({reason})")
     print("disputes:")
     for c in s.disputes:
-        print(f"  {c.account} {c.gpu} {c.project}")
-    print(f"origins: {', '.join(sorted(s.origins)) or 'none'}")
+        print(f"  {c.account} {c.gpu} {_shown(c)}")
     print(f"vendors: {', '.join(sorted(s.vendors)) or 'none'}")
     print(f"next: {s.next_step}")
     return 0
 
 
-def _eligible(root: Path, login: str) -> int:
-    e = eligibility(root, login)
-    if not e.eligible:
-        print(f"not eligible: request access (see RULES.md){'; maintainer' if e.maintainer else ''}")
-        return 1
-    print(f"eligible (origins: {', '.join(sorted(e.origins))}{'; maintainer' if e.maintainer else ''})")
-    return 0
+def _shown(item) -> str:
+    """The project an item shows, or `undisclosed` when it is sealed."""
+    return "undisclosed" if item.sealed else item.project
 
 
 def _note_line(note) -> str:
@@ -187,9 +182,7 @@ def _query(root: Path, args) -> int:
             for note in find_notes(root, args.terms, args.topic, args.all):
                 print(_note_line(note))
             return 0
-        if args.command == "note":
-            return _show_note(root, args.note_id)
-        return _eligible(root, args.login)
+        return _show_note(root, args.note_id)
     except DocumentError as exc:
         print(f"Cannot read the repository: {exc}", file=sys.stderr)
         return 1
@@ -387,8 +380,6 @@ def build_parser() -> argparse.ArgumentParser:
     notes_cmd.add_argument("--all", action="store_true", help="include retired notes")
     note_cmd = commands.add_parser("note", help="show a Design Note: options, counts and reports")
     note_cmd.add_argument("note_id")
-    eligible_cmd = commands.add_parser("eligible", help="say whether a login may submit and confirm")
-    eligible_cmd.add_argument("login")
     return parser
 
 
@@ -429,7 +420,7 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
         return _digest_draft(root, args.topic, complete)
     if args.command == "comment":
         return _comment(args.decision, args.previous)
-    if args.command in ("find", "pending", "show", "eligible", "notes", "note"):
+    if args.command in ("find", "pending", "show", "notes", "note"):
         return _query(root, args)
     if args.command == "triage":
         return _triage(args.base, args.merged, args.changes, args.pr, args.decision, complete)

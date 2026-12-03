@@ -1,6 +1,6 @@
 """Maintainer approvals: count the reviews that let a held pull request merge.
 
-Maintainers, members, rules and the Finding are read from `base` (main), never from the PR.
+Maintainers, rules, the Finding and its confirmations are read from `base` (main), never from the PR.
 """
 
 from dataclasses import dataclass
@@ -12,7 +12,7 @@ from kb.changes import (CONFIRMATION, DIGEST, GOVERNANCE, INVALID, NEW_NOTE, NEW
                         Classification)
 from kb.eligibility import load_maintainers
 from kb.gate import PullRequest, has_needs_maintainer
-from kb.load import load_findings, load_members, load_rules
+from kb.load import load_confirmations, load_findings, load_rules
 from kb.model import Finding
 from kb.notes import load_notes, report_account
 
@@ -100,11 +100,9 @@ def evaluate(c: Classification, pr: PullRequest, reviews: list[Review], base: Pa
             return _failed(f"Finding {c.finding} does not exist on main.", need)
         if finding is not None:
             excluded.add(finding.author.lower())
-            if c.kind == PROMOTION:
-                project = finding.project.lower()
-                for name, logins in load_members(base).items():
-                    if name.lower() == project:
-                        excluded |= logins
+            if c.kind == PROMOTION:  # never one of the Finding's confirmers
+                excluded |= {k.account.lower() for k in load_confirmations(base)
+                             if k.finding == finding.id and k.kind == "confirm"}
 
     if c.kind == RULE_CHANGE:
         excluded.add(rules.owner)  # the owner approves separately, never as one of the maintainers

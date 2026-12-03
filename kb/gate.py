@@ -162,7 +162,7 @@ def _promotion(c: Classification, changes: list[Change], base: Path, merged: Pat
     change = _own_file(changes, "findings/")
     new = finding_from(*read_document(merged / change.path), merged / change.path)
     expected = promotable(_base_finding(base, c.finding), load_confirmations(base),
-                          load_eligible(base, EMPTY), load_members(base), load_rules(base))
+                          load_eligible(base, EMPTY), load_rules(base))
     if expected is None:
         raise _Stop(FAIL, f"{c.finding} is not promotable by the maintainer path on main")
     if StatusResult(new.status, new.scope.gpu) != expected:

@@ -68,7 +68,7 @@ jobs:
             git push --force origin "promotion/$id"
             gh pr create --base main --head "promotion/$id" --label promotion \
               --title "Promote $id by the maintainer path" \
-              --body "This pull request promotes $id by the maintainer path. It merges automatically once $approvals maintainers approve its head commit; neither may be the Finding's author or a member of the Finding's source project. Approvals of an earlier commit do not count."
+              --body "This pull request promotes $id by the maintainer path. It merges automatically once $approvals maintainers approve its head commit; neither may be the Finding's author or one of its confirmers. Approvals of an earlier commit do not count."
             # Events caused by the job token do not trigger the gate, so set both statuses here.
             sha=$(git rev-parse HEAD)
             gh api "repos/$GH_REPO/statuses/$sha" -f context=kb/gate -f state=success \

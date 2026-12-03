@@ -3,9 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from kb.eligibility import load_eligible, load_maintainers
-from kb.private import EMPTY
-from kb.load import load_confirmations, load_findings, load_members, load_rules
+from kb.load import load_confirmations, load_findings, load_rules
 from kb.model import Confirmation, Finding
 from kb.status import compute, in_scope, promotable
 
@@ -18,17 +16,8 @@ class Standing:
     counted: list[Confirmation]
     not_counted: list[tuple[Confirmation, str]]
     disputes: list[Confirmation]
-    origins: set[str]
     vendors: set[str]
     next_step: str
-
-
-@dataclass(frozen=True)
-class Eligibility:
-    login: str
-    eligible: bool
-    origins: set[str]
-    maintainer: bool
 
 
 def _sort_key(finding: Finding) -> tuple[int, str]:
@@ -76,23 +65,19 @@ def _plural(n: int, word: str) -> str:
     return f"{n} more {word}" + ("" if n == 1 else "s")
 
 
-def _next_step(finding, confirmations, eligible, members, rules, counted, found) -> str:
+def _next_step(finding, confirmations, rules, counted) -> str:
+    """A clone's view: every merged confirmation counts (the gate admitted only eligible accounts)."""
     if finding.status in ("confirmed", "retired"):
         return finding.status
-    if finding.status == "disputed" or compute(finding, confirmations, eligible, members,
-                                               rules).status == "disputed":
+    if finding.status == "disputed" or compute(finding, confirmations, None, rules).status == "disputed":
         return "disputed: waiting for a maintainer resolution"
-    if compute(finding, confirmations, eligible, members, rules).status == "confirmed":
+    if compute(finding, confirmations, None, rules).status == "confirmed":
         return "meets the community path: the next status run confirms it"
-    if promotable(finding, confirmations, eligible, members, rules):
+    if promotable(finding, confirmations, None, rules):
         return (f"promotable by the maintainer path "
                 f"({rules.maintainer_approvals} maintainer approvals)")
-    missing = []
-    if len(counted) < rules.community_confirmations:
-        missing.append(_plural(rules.community_confirmations - len(counted), "confirmation"))
-    if len(found) < rules.community_min_origins:
-        missing.append(_plural(rules.community_min_origins - len(found), "origin"))
-    step = "needs " + " and ".join(missing) + " for the community path"
+    missing = _plural(max(rules.community_confirmations - len(counted), 0), "confirmation")
+    step = f"needs {missing} for the community path"
     if len(counted) < rules.maintainer_path_confirmations:
         step += (f", or {rules.maintainer_path_confirmations - len(counted)} more for the "
                  f"maintainer path")
@@ -106,35 +91,25 @@ def standing(root: Path, finding_id: str) -> Standing:
     if finding is None:
         raise KeyError(finding_id)
     confirmations = load_confirmations(root)
-    eligible, members, rules = load_eligible(root, EMPTY), load_members(root), load_rules(root)
-    counted_by_login = in_scope(finding, confirmations, eligible)
+    rules = load_rules(root)
+    counted_by_login = in_scope(finding, confirmations, None)
     counted = list(counted_by_login.values())
     not_counted, disputes = [], []
     for c in (c for c in confirmations if c.finding == finding.id):
         login = c.account.lower()
         if c.kind == "dispute":
-            if login in eligible and login != finding.author.lower() and not c.resolved:
+            if login != finding.author.lower() and not c.resolved:
                 disputes.append(c)
             continue
         if any(c is kept for kept in counted):
             continue
         if login == finding.author.lower():
             reason = "author"
-        elif login not in eligible:
-            reason = "not eligible"
         elif login in counted_by_login:
             reason = "duplicate account"
         else:
             reason = "out of scope"
         not_counted.append((c, reason))
-    found = set().union(*(origins(login, members) for login in counted_by_login))
     vendors = {c.gpu for c in counted}
-    return Standing(finding, counted, not_counted, disputes, found, vendors,
-                    _next_step(finding, confirmations, eligible, members, rules, counted, found))
-
-
-def eligibility(root: Path, login: str) -> Eligibility:
-    root, lower = Path(root), login.lower()
-    eligible = lower in load_eligible(root, EMPTY)
-    return Eligibility(login, eligible, origins(lower, load_members(root)) if eligible else set(),
-                       lower in load_maintainers(root))
+    return Standing(finding, counted, not_counted, disputes, vendors,
+                    _next_step(finding, confirmations, rules, counted))

@@ -1,6 +1,6 @@
 import pytest
 
-from kb.query import eligibility, find, pending, standing
+from kb.query import find, pending, standing
 from tests.helpers import RULES_YML, make_repo
 
 
@@ -68,10 +68,11 @@ def test_standing_reasons(tmp_path):
                          {"account": "alice"}, {"account": "bob"},
                      ], contributors=["author1", "carol", "alice", "bob"])
     s = standing(root, "F-0001")
-    assert sorted(c.account for c in s.counted) == ["alice", "bob"]
+    # A clone has no membership list: every merged confirmation was admitted by the gate.
+    assert sorted(c.account for c in s.counted) == ["alice", "bob", "stranger"]
     assert sorted((c.account, reason) for c, reason in s.not_counted) == [
-        ("author1", "author"), ("carol", "out of scope"), ("stranger", "not eligible")]
-    assert s.vendors == {"nvidia"} and s.origins == {"outside"}
+        ("author1", "author"), ("carol", "out of scope")]
+    assert s.vendors == {"nvidia"} and not hasattr(s, "origins")
 
 
 def test_standing_lists_open_disputes(tmp_path):
@@ -108,10 +109,6 @@ def test_standing_unknown_id_raises_keyerror(tmp_path):
         standing(make_repo(tmp_path), "F-0001")
 
 
-def test_eligibility_case_and_origins(tmp_path):
-    root = make_repo(tmp_path, members={"owner/alpha": ["bob"]}, maintainers=["bob"], contributors=["carol"])
-    bob = eligibility(root, "BOB")
-    assert bob.eligible and bob.origins == {"owner/alpha"} and bob.maintainer
-    carol = eligibility(root, "Carol")
-    assert carol.eligible and carol.origins == {"outside"} and not carol.maintainer
-    assert not eligibility(root, "nobody").eligible
+def test_next_step_never_mentions_origins(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}], confirmations=[{"account": "alice"}])
+    assert "origin" not in standing(root, "F-0001").next_step
