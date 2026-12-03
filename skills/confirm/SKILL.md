@@ -5,8 +5,8 @@ description: Use when the developer has tested a Finding from the shared knowled
 
 # Confirm or dispute a Finding
 
-A Finding becomes `confirmed` when enough eligible developers from
-different projects reproduce it. You help the developer record that they
+A Finding becomes `confirmed` when enough eligible developers (4, see
+`rules.yml`) reproduce it. You help the developer record that they
 reproduced it (a **confirmation**) or that it did not hold for them (a
 **dispute**). The developer stays in charge: you prepare and show; you
 never send anything without their explicit yes.
@@ -37,8 +37,8 @@ offer to open any of them, and explain that testing one means following its
 ## 3. Read the Finding and where it stands
 
 1. `python -m kb show <id>`: its first line is the Finding's file; read
-   that file. The rest shows who already confirmed it, the origins and GPU
-   vendors that count, and what it still needs.
+   that file. The rest shows who already confirmed it, the GPU vendors that
+   count, and what it still needs. A hidden project shows as `undisclosed`.
 2. Stop if:
    - the developer is the Finding's author (authors cannot confirm or
      dispute their own Finding);
@@ -62,12 +62,25 @@ Ask which it is, in their words, and do not decide for them:
 
 Collect the environment from the developer; never guess it:
 
-- `project`: the tracked project they tested in (`tracked-projects.yml`);
-- `commit`: that project's commit they tested;
+- `project`: the GitHub repository they tested in, as `owner/repo` (a tracked one;
+  the gate checks it);
+- `commit`: that repository's commit they tested;
 - `gpu`: `nvidia`, `amd` or `intel`;
 - `driver`: the GPU driver version.
 
 ## 5. Write and validate in the clone
+
+**Show the project or hide it.** Ask once for this item, default **no**:
+
+> "Show your project publicly on this item? (default: no, it stays hidden)"
+
+- **No (default):** run `python -m kb seal --project <owner/repo> --account <login> --commit <commit>`
+  in the clone and put its output in a `sealed:` field instead of `project:` and `commit:`.
+  Only the repository's workflows can read it; nobody else, maintainers included.
+- **Yes:** write `project: <owner/repo>` and `commit: '<commit>'`.
+
+Warn them once: an evidence link, a commit hash or a repository name in the text shows the
+project even when the field is sealed. Leave those out of a hidden item.
 
 1. `git switch -c confirm/<id>-<login>` (a dispute: `dispute/<id>-<login>`).
 2. Write `confirmations/<id>/<login>.md` (login in lowercase for the file
@@ -77,8 +90,8 @@ Collect the environment from the developer; never guess it:
         finding: <id>
         account: <login>
         kind: <confirm or dispute>
-        project: <tracked project>
-        commit: '<commit>'
+        project: <owner/repo>        # hidden: sealed: <output of kb seal>
+        commit: '<commit>'           # hidden: inside sealed, leave this line out
         gpu: <nvidia, amd or intel>
         driver: '<driver version>'
         ---

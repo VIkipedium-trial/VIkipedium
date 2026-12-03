@@ -53,8 +53,8 @@ If the maintainer names a pull request, use that one.
 
 State what `RULES.md` ("What is held, and who approves it") requires for
 this label: how many maintainer approvals, who does not count (the
-Finding's author; for promotions also members of its source project; the
-pull request's author; for rule changes the owner never counts as one of
+Finding's author; for promotions also every account that confirmed the
+Finding; the pull request's author; for rule changes the owner never counts as one of
 the maintainers), and whether the owner's own approval is also required
 (rule changes). Say whether the maintainer you are helping can count. For
 the approvals already given, read the `kb/approvals` check
@@ -105,10 +105,10 @@ A `design-note` pull request is a new note (with its author's first
 report), a report that appends an option to its note, another change to a
 note (wording, an option set to `superseded`, the note set to `retired`), or
 a maintainer redacting someone else's report. A report held with
-`needs-maintainer` (its author is not a member of the project, or triage
-flagged it) is handled here too. The gate comment names which one it is.
-Show the note as it stands with `python -m kb note DN-0001` (options, which
-projects use each one now, which left it, every report), and in the
+`needs-maintainer` (its author is not a member of the stated project, or
+triage flagged it; the project may be hidden, and nobody sees a hidden one) is handled here too. The gate comment names which one it is.
+Show the note as it stands with `python -m kb note DN-0001` (options, how
+many projects use each one now and how many left it, every report), and in the
 briefing cover:
 
 - **New note:** whether the question and the options are written neutrally,

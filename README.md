@@ -23,12 +23,12 @@ code: text only.
 
 - A Finding starts as `proposed`.
 - **Community path:** it becomes `confirmed` after 4 confirmations from
-  distinct eligible accounts covering at least 2 origins (`rules.yml`). An
-  account's origins are the tracked projects it belongs to; all accounts in no
-  project together count as one origin `outside`.
+  distinct eligible accounts other than its author (`rules.yml`).
 - **Maintainer path:** at 2 confirmations the `status` workflow opens a
-  promotion pull request; 2 maintainers approve it (not the author, not
-  members of the source project).
+  promotion pull request; 2 maintainers approve it (not the author, not an
+  account that confirmed it).
+- The project each item comes from is **hidden by default**: only the
+  workflows can read it (see "Hidden projects" in [RULES.md](RULES.md)).
 - A Finding scoped to any GPU whose confirmations all come from one vendor is
   narrowed to that vendor. `scope.gpu` may be `any`, one vendor or a list.
 - A dispute with evidence from an eligible account sets it to `disputed`
@@ -39,7 +39,7 @@ code: text only.
   triage (an LLM with no tools), which can only hold them for a maintainer.
   See [RULES.md](RULES.md) for every rule.
 
-Eligible accounts: members of a tracked project (`members.yml`) or accounts
+Eligible accounts: contributors of a tracked repository (a private list) or accounts
 approved through an access request (`CONTRIBUTORS`). The author of a Finding
 never counts toward it.
 
@@ -49,7 +49,7 @@ never counts toward it.
 - `confirmations/<finding-id>/<login>.md` — one confirmation or dispute per account
 - `digests/<topic>.md` — the adopted summary of a Topic, drafted by an LLM from its confirmed Findings
 - `design-notes/<id>/note.md`, `design-notes/<id>/<login>--<project>.md` — a design question with its options, and each project's report of what it did and observed (`python -m kb next-id --note`)
-- `topics.yml`, `tracked-projects.yml`, `rules.yml`, `members.yml`, `CONTRIBUTORS`, `MAINTAINERS`
+- `topics.yml`, `rules.yml`, `counts.yml`, `seal-key.pub`, `CONTRIBUTORS`, `MAINTAINERS`
 - `RULES.md` — the rules in plain text (thresholds, paths, what is held and who approves it)
 - `skills/` — instructions for developers' LLM agents (see Skills)
 - `INSTALL.md`, `adoption/` — how a developer's agent installs them
@@ -80,7 +80,8 @@ Every skill asks the developer before sending anything.
     python -m kb next-id        # next free Finding id
     python -m kb promotions     # Findings the maintainer path can promote
     python -m kb promote F-0001 # write that promotion
-    python -m kb members        # regenerate members.yml (--write applies it)
+    python -m kb seal --project OWNER/REPO --account LOGIN  # hide a project (prints the sealed value)
+    python -m kb counts         # Design Note counts (--write updates counts.yml)
     python -m kb gate           # decide a pull request (used by the gate workflow)
     python -m kb triage         # run the LLM triage on a gate decision (used by the gate workflow)
     python -m kb approvals      # count a pull request's maintainer approvals

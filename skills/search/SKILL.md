@@ -76,14 +76,15 @@ never a recommendation.
 
 - `python -m kb notes <key terms>` lists the notes whose text holds every
   term (`--topic <topic>`, `--all` to include retired ones).
-- `python -m kb note DN-0001` shows a note: its options, which projects use
-  each one now, which left it and where they went, and every report with its
-  file. Read the note file and the reports you rely on.
+- `python -m kb note DN-0001` shows a note: its options with how many
+  projects use each one now, how many left it and where they went (counts
+  only, no names), and every report with its file. A report whose project is
+  hidden shows `undisclosed`. Read the note file and the reports you rely on.
 
 When you present a note:
 
-- Say who reported what and in which context (project, GPU vendor, what
-  they observed), report by report.
+- Say who reported what and in which context (project when shown, GPU
+  vendor, what they observed), report by report. Never guess a hidden project.
 - Report what the notes hold, and never conclude "the right choice is X"
   or rank the options yourself. Keep what the reports say apart from your own reading, and give
   your reading only if the developer asks.
@@ -95,8 +96,8 @@ When you present a note:
 
 For example: "The community has a Design Note on this (DN-0003).
 It does not say which choice is right; it collects what each project tried
-and observed. Today projects A and B use mirroring and report good performance
-on NVIDIA cards; project C used it and moved to tracked placement because of
+and observed. Today 2 projects use mirroring and their reports describe good performance
+on NVIDIA cards; 1 project used it and moved to tracked placement because of
 synchronization failures."
 
 If nothing relevant exists, say plainly that the repository has nothing on

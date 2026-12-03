@@ -54,14 +54,27 @@ existing one does not cover is new; say which one it relates to.
   new one (lowercase words joined by single hyphens, segments separated by
   `/`, like `memory/placement`) and tell the developer it will wait for a
   maintainer.
-- **Project:** the tracked project the discovery came from
-  (`tracked-projects.yml`).
+- **Project:** the GitHub repository the discovery came from, as `owner/repo`. It must
+  be a tracked repository; the list is private, so the gate checks it, not you.
+
+**Show the project or hide it.** Ask once for this item, default **no**:
+
+> "Show your project publicly on this item? (default: no, it stays hidden)"
+
+- **No (default):** run `python -m kb seal --project <owner/repo> --account <login>`
+  in the clone and put its output in a `sealed:` field instead of `project:`.
+  Only the repository's workflows can read it; nobody else, maintainers included.
+- **Yes:** write `project: <owner/repo>`.
+
+Warn them once: an evidence link, a commit hash or a repository name in the text shows the
+project even when the field is sealed. Leave those out of a hidden item.
+
 - **Scope:** `gpu` is `any`, one vendor (`nvidia`, `amd`, `intel`) or a list
   of the vendors actually observed (`[nvidia, amd]`); `wave` is `any`,
   `32` or `64`. Use the narrowest scope the developer actually observed.
   Always quote `commit` and `driver` values in YAML.
 - **Evidence:** a public commit, PR or issue in a tracked project, if there
-  is one (`owner/repo@commit`). Optional.
+  is one (`owner/repo@commit`). Optional, and only on an item that shows its project.
 - **Body:** plain prose, then a line starting with `How to verify:` that
   tells another developer how to reproduce it.
 - **Remove before showing the draft:** local paths, usernames, tokens,
@@ -76,7 +89,7 @@ File format (`findings/<topic>/<id>.md`):
     title: <one line, at most 100 characters>
     status: proposed
     topic: <topic from topics.yml>
-    project: <tracked project>
+    project: <owner/repo>            # or, hidden: sealed: <output of kb seal>
     author: <developer's GitHub login>
     scope: {gpu: any, wave: any}
     evidence: <owner/repo@commit>   # optional
@@ -138,9 +151,9 @@ When no note exists for the question, the offer is to create one.
 `python -m kb notes <key terms>` (a few term sets, and `--all`), and
 `python -m kb note DN-0001` for the closest ones.
 
-**A report** is `design-notes/<id>/<login>--<project>.md`: the developer's
-login in lowercase, the tracked project it happened in. One report per
-account per project per note; if theirs exists, edit it instead (set the new
+**A report** is `design-notes/<id>/<login>.md` (login in lowercase); a second
+project of the same account on the same note is `<login>--2.md`, then `--3`. One report
+per account per project per note; if theirs exists, edit it instead (set the new
 `uses`, move the old option to `previously`, update `updated`, and say why
 the project moved). Lived experience only: what the project did, in what
 context, what it observed, and why it changed course. A suggestion ("I think
@@ -149,7 +162,7 @@ X would be better") is not a report, and triage holds it.
     ---
     note: DN-0001
     account: <developer's GitHub login>
-    project: <tracked project>
+    project: <owner/repo>            # or, hidden: sealed: <output of kb seal>
     uses: <option id the project uses now, or none>
     previously: [<option ids used before>]
     updated: <today, YYYY-MM-DD>
@@ -183,11 +196,12 @@ two options.
 
 **Send** as in sections 5 to 7: a branch `note/<id>-<login>`,
 `python -m kb validate`, show the files and wait for an explicit yes, then
-commit (`Design Note <id>: report from <login> for <project>`, or
+Ask the show-or-hide question for the report too. Commit
+(`Design Note <id>: report from <login>`, or
 `Design Note <id>: <title>` for a new note), push, open the pull request and
 `git switch main`. If the developer declined, `git switch main` and
-`git branch -D <branch>`. Tell them what happens next: a report from a member
-of its project merges after the automated triage; any other report, a new
+`git branch -D <branch>`. Tell them what happens next: a report from a contributor
+of the stated project merges after the automated triage; any other report, a new
 option and a new note wait for a maintainer.
 
 ## Always

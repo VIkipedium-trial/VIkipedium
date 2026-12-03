@@ -135,7 +135,7 @@ def test_search_skill_presents_notes_as_experience():
 
 def test_submit_skill_offers_report_after_lived_decision():
     text = skill("submit")
-    assert "<login>--<project>.md" in text and "python -m kb next-id --note" in text
+    assert "design-notes/<id>/<login>.md" in text and "python -m kb next-id --note" in text
     assert "That experience can help other projects facing the same decision" in text
     assert "still speculating" in text
 
@@ -151,3 +151,18 @@ def test_rules_describe_design_notes():
     assert "\n## Design Notes\n" in rules
     assert "| Other change to a Design Note | `design-note` | 2 maintainers |" in rules
     assert "| New Design Note (with its first report) | `design-note` | 1 maintainer |" in rules
+
+
+def test_submit_and_confirm_seal_by_default():
+    for name in ("submit", "confirm"):
+        text = skill(name)
+        assert "Show your project publicly on this item?" in text, name
+        assert "python -m kb seal --project <owner/repo> --account <login>" in text, name
+        assert "default **no**" in text and "kb eligible" not in text, name
+    assert "--commit <commit>" in skill("confirm")
+
+
+def test_search_explains_counts_without_names():
+    text = skill("search")
+    assert "counts" in text and "projects A and B" not in text
+
