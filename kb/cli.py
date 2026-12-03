@@ -26,7 +26,9 @@ from kb.members import run as run_members
 from kb.model import Finding
 from kb.load import load_rules
 from kb.notes import find_notes, load_notes, load_reports, next_note_id, option_counts
+from kb.private import project_id
 from kb.query import eligibility, find, hidden_pending, pending, standing
+from kb.seal import PUBLIC_KEY_FILE, SealError, generate_keypair, load_public_key, seal
 from kb.status import apply, promote, promotions
 from kb.triage import comment_body, render, triage
 
@@ -299,6 +301,31 @@ def _comment(decision_file: Path, previous_file: Path | None) -> int:
     return 0
 
 
+def _seal(root: Path, project: str, commit: str | None) -> int:
+    pid = project_id(project)
+    if pid is None:
+        print(f"error: '{project}' is not a GitHub repository (owner/repo)", file=sys.stderr)
+        return 2
+    try:
+        key = load_public_key(root)
+    except SealError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(seal({"project": pid, **({"commit": commit} if commit else {})}, key))
+    return 0
+
+
+def _keygen(root: Path, force: bool) -> int:
+    path = root / PUBLIC_KEY_FILE
+    if path.exists() and not force:
+        print(f"error: {PUBLIC_KEY_FILE} exists; pass --force to replace it", file=sys.stderr)
+        return 2
+    private, public = generate_keypair()
+    path.write_text(public + "\n", encoding="utf-8", newline="\n")
+    print(private)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m kb")
     parser.add_argument("--root", type=Path, help="repository directory (default: current)")
@@ -314,6 +341,11 @@ def build_parser() -> argparse.ArgumentParser:
     members = commands.add_parser("members", help="generate members.yml from GitHub")
     members.add_argument("--write", action="store_true", help="write members.yml")
     commands.add_parser("launch-check", help="fail while sample data remains")
+    seal_cmd = commands.add_parser("seal", help="print the sealed value of a project (and commit)")
+    seal_cmd.add_argument("--project", required=True, help="the GitHub repository, owner/repo")
+    seal_cmd.add_argument("--commit", help="the commit tested (confirmations and disputes)")
+    keygen = commands.add_parser("keygen", help="write seal-key.pub and print the private key")
+    keygen.add_argument("--force", action="store_true", help="replace an existing seal-key.pub")
     gate = commands.add_parser("gate", help="decide a pull request: merge, close, hold or fail")
     approvals = commands.add_parser("approvals", help="count a pull request's maintainer approvals")
     triage_cmd = commands.add_parser("triage", help="let the LLM hold a gate decision for a maintainer")
@@ -372,6 +404,10 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
         return _promotions(root)
     if args.command == "promote":
         return _promote(root, args.finding_id)
+    if args.command == "seal":
+        return _seal(root, args.project, args.commit)
+    if args.command == "keygen":
+        return _keygen(root, args.force)
     if args.command == "next-id":
         return _next_id(root, args.note)
     if args.command == "members":
