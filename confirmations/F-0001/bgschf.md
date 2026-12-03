@@ -2,7 +2,7 @@
 finding: F-0001
 account: bgschf
 kind: dispute
-project: xcl
+project: sample/alpha
 commit: '0000000'
 gpu: nvidia
 driver: '560.94'

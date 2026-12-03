@@ -109,9 +109,9 @@ def test_standing_unknown_id_raises_keyerror(tmp_path):
 
 
 def test_eligibility_case_and_origins(tmp_path):
-    root = make_repo(tmp_path, members={"xcl": ["bob"]}, maintainers=["bob"], contributors=["carol"])
+    root = make_repo(tmp_path, members={"owner/alpha": ["bob"]}, maintainers=["bob"], contributors=["carol"])
     bob = eligibility(root, "BOB")
-    assert bob.eligible and bob.origins == {"xcl"} and bob.maintainer
+    assert bob.eligible and bob.origins == {"owner/alpha"} and bob.maintainer
     carol = eligibility(root, "Carol")
     assert carol.eligible and carol.origins == {"outside"} and not carol.maintainer
     assert not eligibility(root, "nobody").eligible

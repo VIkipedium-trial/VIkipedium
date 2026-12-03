@@ -2,7 +2,7 @@
 finding: F-0005
 account: sample-b
 kind: confirm
-project: xcl
+project: sample/alpha
 commit: '0000000'
 gpu: amd
 driver: sample

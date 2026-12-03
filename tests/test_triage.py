@@ -389,7 +389,7 @@ def test_comment_body_carries_only_on_a_needs_maintainer_hold():
 
 # --- Design Notes ---
 
-REP = "design-notes/DN-0001/alice--xcl.md"
+REP = "design-notes/DN-0001/alice.md"
 NOTE = "design-notes/DN-0001/note.md"
 
 
@@ -412,7 +412,7 @@ def test_own_report_is_triaged(tmp_path):
     system, prompt, schema = stub.calls[0]
     assert (system, schema) == (NOTE_SYSTEM, NOTE_SCHEMA)
     assert '<document role="note" id="DN-0001">' in prompt
-    assert '<document role="report" id="DN-0001/alice--xcl">' in prompt
+    assert '<document role="report" id="DN-0001/alice">' in prompt
 
 
 def test_new_option_report_is_triaged(tmp_path):
@@ -427,7 +427,7 @@ def test_report_edit_prompt_has_previous_version(tmp_path):
     changes = [Change("M", REP, "100644")]
     assert target(report_decision(), changes, pr(), merged) == ("report-edit", merged / REP)
     prompt = build_prompt("report-edit", merged / REP, base)
-    assert '<document role="previous-report" id="DN-0001/alice--xcl">' in prompt
+    assert '<document role="previous-report" id="DN-0001/alice">' in prompt
     assert "We used mirrored copies." in prompt and "because of stalls" in prompt
 
 
@@ -439,11 +439,11 @@ def test_new_note_prompt_indexes_other_notes_and_findings(tmp_path):
     base, merged = trees(tmp_path, base, merged)
     file = merged / "design-notes/DN-0002/note.md"
     changes = [Change("A", "design-notes/DN-0002/note.md", "100644"),
-               Change("A", "design-notes/DN-0002/alice--xcl.md", "100644")]
+               Change("A", "design-notes/DN-0002/alice.md", "100644")]
     assert target(report_decision("hold", "new-note"), changes, pr(), merged) == ("note", file)
     prompt = build_prompt("note", file, base)
     assert '<document role="note" id="DN-0002">' in prompt
-    assert '<document role="report" id="DN-0002/alice--xcl">' in prompt
+    assert '<document role="report" id="DN-0002/alice">' in prompt
     assert "DN-0001 | memory/placement | open | Unified memory" in prompt
     assert "F-0001 | memory/placement | proposed | Memory claim" in prompt
 

@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 
 from kb import checks
@@ -29,6 +31,53 @@ def test_missing_how_to_verify(tmp_path):
 def test_unknown_topic_and_project(tmp_path):
     root = make_repo(tmp_path, findings=[{"id": "F-0001", "topic": "nope", "project": "nope"}])
     assert len(validate_repo(root)) >= 2
+
+
+SEALED = base64.b64encode(b"s" * 80).decode()
+
+
+def _problems(root):
+    return [f"{p.path.as_posix()}: {p.message}" for p in validate_repo(root)]
+
+
+@pytest.mark.parametrize("kind", ["finding", "confirmation", "report"])
+@pytest.mark.parametrize("fields, ok", [
+    ({"project": "owner/alpha"}, True),
+    ({"project": None, "sealed": SEALED}, True),
+    ({"project": "owner/alpha", "sealed": SEALED}, False),
+    ({"project": None}, False),
+])
+def test_item_needs_exactly_one_of_project_or_sealed(tmp_path, kind, fields, ok):
+    if kind == "confirmation" and "sealed" in fields:
+        fields = {**fields, "commit": None}
+    root = make_repo(tmp_path, findings=[{"id": "F-0001", **(fields if kind == "finding" else {})}],
+                     confirmations=[fields] if kind == "confirmation" else [],
+                     notes=[{}] if kind == "report" else [],
+                     reports=[fields] if kind == "report" else [])
+    problems = _problems(root)
+    assert (problems == []) is ok, problems
+
+
+@pytest.mark.parametrize("value", ["alpha", "owner/re po", "codefloe.com/owner/repo"])
+def test_project_must_be_an_id(tmp_path, value):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001", "project": value}])
+    assert any("owner/repo" in p for p in _problems(root))
+
+
+def test_sealed_must_look_sealed(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001", "project": None, "sealed": "owner/alpha"}])
+    assert any("python -m kb seal" in p for p in _problems(root))
+
+
+def test_sealed_confirmation_has_no_commit(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}],
+                     confirmations=[{"project": None, "sealed": SEALED}])
+    assert any("commit" in p for p in _problems(root))
+
+
+def test_validate_ignores_tracked_membership(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001", "project": "someone/untracked"}])
+    assert _problems(root) == []
 
 
 def test_duplicate_ids(tmp_path):
@@ -83,7 +132,7 @@ def test_unknown_frontmatter_key_rejected(tmp_path):
 
 
 @pytest.mark.parametrize("field,value", [("evidence", r"C:\Users\me\dump.bin"),
-                                         ("title", "C:/Projetos/xcl/log.txt"),
+                                         ("title", "C:/Projetos/alpha/log.txt"),
                                          ("evidence", "x" * 201)])
 def test_frontmatter_values_are_checked(tmp_path, field, value):
     root = make_repo(tmp_path, findings=[{"id": "F-0001", field: value}])
@@ -99,7 +148,7 @@ def test_frontmatter_values_are_checked(tmp_path, field, value):
     "48,8B,05,00,00,00,00,48",
     "Bytes: " + "488B05" * 12,
     "48 8B 05 00\n00 00 00 48\n89 44 24 20",
-    "See C:/Projetos/xcl/log.txt",
+    "See C:/Projetos/alpha/log.txt",
     r"See \\server\share\log",
     "See ~/logs/run.txt",
     "mov eax, [rbx+8]\nadd eax, 1\nret",
@@ -138,13 +187,6 @@ def test_flags_must_be_booleans(tmp_path, key):
 def test_sample_flag_on_finding_must_be_boolean(tmp_path):
     root = make_repo(tmp_path, findings=[{"id": "F-0001", "sample": "true"}])
     assert any("sample" in p.message for p in validate_repo(root))
-
-
-@pytest.mark.parametrize("content", ["- a\n- b\n", "xcl: sample-a\n", "xcl: [a\n"])
-def test_bad_members_file_is_a_problem(tmp_path, content):
-    root = make_repo(tmp_path)
-    (root / "members.yml").write_text(content)
-    assert any("members.yml" in str(p.path) for p in validate_repo(root))
 
 
 def test_missing_rules_file_is_a_problem(tmp_path):
@@ -268,7 +310,7 @@ TWO_OPTIONS = [{"id": "mirrored-copies", "name": "Mirrored copies", "state": "cu
 
 def note_problems(tmp_path, note=None, reports=None, extra_files=()):
     root = make_repo(tmp_path, notes=[note or {}],
-                     reports=reports if reports is not None else [{}, {"account": "bob", "project": "victory"}])
+                     reports=reports if reports is not None else [{}, {"account": "bob", "project": "owner/beta"}])
     for path, text in extra_files:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text, encoding="utf-8")
@@ -311,15 +353,22 @@ def test_note_folder_must_match_id(tmp_path):
     ({"previously": ["tracked-placement"]}, "previously"),
     ({"previously": ["nope"]}, "previously 'nope'"),
     ({"previously": ["mirrored-copies", "mirrored-copies"]}, "previously"),
-    ({"file_name": "bob--xcl"}, "file name"),
-    ({"project": "kelvaroq", "file_name": "alice--kelvaroq"}, "tracked-projects.yml"),
+    ({"file_name": "bob"}, "file name"),
+    ({"file_name": "alice--owner"}, "file name"),
+    ({"file_name": "alice--1"}, "file name"),
+    ({"file_name": "alice--100"}, "file name"),
     ({"body": ""}, "experience"),
     ({"body": "```\nx\n```\n"}, "code blocks"),
     ({"updated": "soon"}, "updated"),
-    ({"account": "a b", "file_name": "a b--xcl"}, "account"),
+    ({"account": "a b", "file_name": "a b"}, "account"),
 ])
 def test_report_problems(tmp_path, report, expected):
     assert any(expected in p for p in note_problems(tmp_path, reports=[report]))
+
+
+@pytest.mark.parametrize("name", ["alice", "Alice", "alice--2", "alice--99"])
+def test_report_file_names(tmp_path, name):
+    assert note_problems(tmp_path, reports=[{"file_name": name}]) == []
 
 
 def test_report_uses_none_is_valid(tmp_path):
@@ -328,8 +377,8 @@ def test_report_uses_none_is_valid(tmp_path):
 
 def test_report_note_must_be_its_folder(tmp_path):
     problems = note_problems(tmp_path, note={}, reports=[], extra_files=[(
-        "design-notes/DN-0001/alice--xcl.md",
-        "---\nnote: DN-0002\naccount: alice\nproject: xcl\nuses: none\npreviously: []\n"
+        "design-notes/DN-0001/alice.md",
+        "---\nnote: DN-0002\naccount: alice\nproject: owner/alpha\nuses: none\npreviously: []\n"
         "updated: 2026-12-02\n---\nWe tried it.\n")])
     assert any("DN-0002" in p for p in problems)
 
@@ -353,7 +402,7 @@ def test_reports_differing_only_in_case_are_duplicates(tmp_path, monkeypatch):
         documents = real(folder, problems)
         if folder.name == "design-notes":
             path, meta, body = next(d for d in documents if d[0].name != "note.md")
-            documents.append((path.with_name("ALICE--xcl.md"), {**meta, "account": "ALICE"}, body))
+            documents.append((path.with_name("ALICE.md"), {**meta, "account": "ALICE"}, body))
         return documents
 
     monkeypatch.setattr(checks, "_documents", listing)

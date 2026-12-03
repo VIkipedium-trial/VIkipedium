@@ -6,16 +6,17 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from kb.load import _date, read_document
+from kb.load import _date, _optional, read_document
 from kb.model import DesignNote, NoteOption, Report, Rules
 
 NOTE_ID = r"DN-(?:\d{4}|[1-9]\d{4,})"  # like Finding ids
 NOTE_ID_PATTERN = re.compile(rf"^{NOTE_ID}$")
 LOGIN_PART = r"[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}"  # a GitHub login never holds "--"
-PROJECT_PART = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 NOTE_PATH = re.compile(rf"^design-notes/({NOTE_ID})/note\.md$")
-REPORT_PATH = re.compile(rf"^design-notes/({NOTE_ID})/({LOGIN_PART})--({PROJECT_PART})\.md$")
-REPORT_NAME = re.compile(rf"^({LOGIN_PART})--({PROJECT_PART})$")
+NUMBER_PART = r"[2-9]|[1-9][0-9]"  # a further report of the same account on the note: <login>--2 ...
+NOT_NOTE = r"(?i:(?!note(?:\.md)?$))"  # note.md is the note itself, never a report
+REPORT_PATH = re.compile(rf"^design-notes/({NOTE_ID})/{NOT_NOTE}({LOGIN_PART})(?:--({NUMBER_PART}))?\.md$")
+REPORT_NAME = re.compile(rf"^{NOT_NOTE}({LOGIN_PART})(?:--({NUMBER_PART}))?$")
 NONE = "none"
 
 
@@ -59,6 +60,7 @@ def report_from(meta: dict, body: str, path: Path) -> Report:
         body=body,
         path=path,
         sample=meta.get("sample") is True,
+        sealed=_optional(meta, "sealed"),
     )
 
 

@@ -227,7 +227,7 @@ def _single(change: Change, base: Path, merged: Path) -> Classification:
         return Classification(RULE_CHANGE)
     raise _Invalid(f"{change.path}: expected an added findings/<topic>/F-<four or more digits>.md, "
                    "an added confirmations/F-<four or more digits>/<login>.md, or a Design Note "
-                   "report design-notes/<id>/<login>--<project>.md (a new note comes with its first "
+                   "report design-notes/<id>/<login>.md (a new note comes with its first "
                    "report)")
 
 

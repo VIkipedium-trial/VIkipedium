@@ -20,10 +20,10 @@ def test_launch_check_lists_sample_digests(tmp_path):
 
 def test_launch_check_lists_sample_notes_and_members_comments(tmp_path):
     root = make_repo(tmp_path, notes=[{"sample": True}], reports=[{"sample": True}])
-    (root / "members.yml").write_text("kelvaroq:\n  - bgschf  # sample: trial only\n  - real\n",
+    (root / "members.yml").write_text("owner/delta:\n  - bgschf  # sample: trial only\n  - real\n",
                                       encoding="utf-8")
     leftovers = sample_leftovers(root)
     assert "design-notes/DN-0001/note.md" in leftovers
-    assert "design-notes/DN-0001/alice--xcl.md" in leftovers
+    assert "design-notes/DN-0001/alice.md" in leftovers
     assert "members.yml: bgschf" in leftovers
     assert not any("real" in item for item in leftovers)

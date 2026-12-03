@@ -2,7 +2,7 @@
 finding: F-0002
 account: bgschf
 kind: dispute
-project: xcl
+project: sample/alpha
 commit: '0000000'
 gpu: amd
 driver: '24.10.1'

@@ -23,6 +23,7 @@ class Finding:
     body: str
     path: Path
     sample: bool = False
+    sealed: str | None = None
 
 
 @dataclass
@@ -38,6 +39,7 @@ class Confirmation:
     body: str
     path: Path
     sample: bool = False
+    sealed: str | None = None
 
 
 @dataclass
@@ -84,6 +86,7 @@ class Report:
     body: str
     path: Path
     sample: bool = False
+    sealed: str | None = None
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@
 finding: F-0003
 account: sample-a
 kind: dispute
-project: xcl
+project: sample/alpha
 commit: '0000000'
 gpu: nvidia
 driver: sample

@@ -8,10 +8,10 @@ from tests.helpers import make_repo
 
 
 def confirmed_repo(tmp_path, **extra):
-    confs = [{"finding": "F-0001", "account": f"d{i}", "project": "xcl" if i < 3 else "victory",
+    confs = [{"finding": "F-0001", "account": f"d{i}", "project": "owner/alpha" if i < 3 else "owner/beta",
               "gpu": "nvidia" if i % 2 else "amd"} for i in range(4)]
     return make_repo(tmp_path, confirmations=confs, contributors=[],
-                     members={"xcl": ["d0", "d1"], "victory": ["d2", "d3"]}, **extra)
+                     members={"owner/alpha": ["d0", "d1"], "owner/beta": ["d2", "d3"]}, **extra)
 
 
 def test_validate_ok(tmp_path, capsys):
@@ -55,7 +55,7 @@ def test_next_id_when_empty(tmp_path, capsys):
 
 def test_launch_check_fails_on_samples(tmp_path, capsys):
     root = make_repo(tmp_path, findings=[{"id": "F-0001", "sample": True}], contributors=["sample-a"],
-                     members={"xcl": ["sample-b"]})
+                     members={"owner/alpha": ["sample-b"]})
     assert main(["launch-check"], root) == 1
     out = capsys.readouterr().out
     assert "F-0001" in out and "sample-a" in out and "sample-b" in out
@@ -77,9 +77,9 @@ def test_launch_check_sees_quoted_sample_flag_as_invalid(tmp_path):
 
 
 def _two_confirmations(tmp_path):
-    confs = [{"finding": "F-0001", "account": f"d{i}", "project": "xcl", "gpu": "nvidia"} for i in range(2)]
+    confs = [{"finding": "F-0001", "account": f"d{i}", "project": "owner/alpha", "gpu": "nvidia"} for i in range(2)]
     return make_repo(tmp_path, findings=[{"id": "F-0001"}], confirmations=confs, contributors=[],
-                     members={"xcl": ["d0", "d1"]})
+                     members={"owner/alpha": ["d0", "d1"]})
 
 
 def test_cli_promotions_lists_ids(tmp_path, capsys):
@@ -217,7 +217,7 @@ def test_show_prints_standing(tmp_path, capsys):
     assert main(["show", "F-0001"], root) == 0
     out = capsys.readouterr().out
     assert "findings/memory/placement/F-0001.md" in out
-    assert "alice nvidia xcl" in out and "stranger nvidia xcl (not eligible)" in out
+    assert "alice nvidia owner/alpha" in out and "stranger nvidia owner/alpha (not eligible)" in out
     assert "next: " in out
 
 
@@ -230,9 +230,9 @@ def test_show_unknown_id_exit_1(tmp_path, capsys):
 
 
 def test_eligible_exit_codes(tmp_path, capsys):
-    root = make_repo(tmp_path, members={"xcl": ["bob"]}, maintainers=["bob"])
+    root = make_repo(tmp_path, members={"owner/alpha": ["bob"]}, maintainers=["bob"])
     assert main(["eligible", "Bob"], root) == 0
-    assert capsys.readouterr().out.strip() == "eligible (origins: xcl; maintainer)"
+    assert capsys.readouterr().out.strip() == "eligible (origins: owner/alpha; maintainer)"
     assert main(["eligible", "nobody"], root) == 1
     assert "request access" in capsys.readouterr().out
 
@@ -268,10 +268,10 @@ def test_eligible_reports_a_maintainer_who_is_not_eligible(tmp_path, capsys):
 def test_show_prints_origins_and_vendors(tmp_path, capsys):
     root = make_repo(tmp_path, findings=[{"id": "F-0001"}],
                      confirmations=[{"account": "alice"}, {"account": "bob", "gpu": "amd"}],
-                     members={"xcl": ["alice"]}, contributors=["bob"])
+                     members={"owner/alpha": ["alice"]}, contributors=["bob"])
     main(["show", "F-0001"], root)
     out = capsys.readouterr().out
-    assert "origins: outside, xcl" in out and "vendors: amd, nvidia" in out
+    assert "origins: outside, owner/alpha" in out and "vendors: amd, nvidia" in out
 
 
 def test_find_rejects_unknown_status_and_gpu(tmp_path):
@@ -295,7 +295,7 @@ def test_status_write_puts_digest_under_review(tmp_path, capsys):
 
 def test_cli_digest_proposals_lists_topics(tmp_path, capsys):
     findings = [{"id": f"F-000{i}", "status": "confirmed", "project": p}
-                for i, p in enumerate(("xcl", "victory", "five-star-recomp", "xcl"), 1)]
+                for i, p in enumerate(("owner/alpha", "owner/beta", "owner/gamma", "owner/alpha"), 1)]
     assert main(["digest-proposals"], make_repo(tmp_path, findings=findings)) == 0
     assert capsys.readouterr().out.split() == ["memory/placement"]
 
@@ -322,9 +322,9 @@ def test_cli_next_id_note(tmp_path, capsys):
 
 
 DECLINE_REPORTS = [
-    {"account": "a", "project": "xcl", "uses": "tracked-placement", "previously": ["mirrored-copies"]},
-    {"account": "b", "project": "victory", "uses": "tracked-placement", "previously": ["mirrored-copies"]},
-    {"account": "c", "project": "five-star-recomp", "uses": "mirrored-copies"},
+    {"account": "a", "project": "owner/alpha", "uses": "tracked-placement", "previously": ["mirrored-copies"]},
+    {"account": "b", "project": "owner/beta", "uses": "tracked-placement", "previously": ["mirrored-copies"]},
+    {"account": "c", "project": "owner/gamma", "uses": "mirrored-copies"},
 ]
 
 
@@ -335,7 +335,7 @@ def test_cli_note_shows_decline_and_destinations(tmp_path, capsys):
     assert "DN-0001" in out and "memory/placement" in out
     line = next(l for l in out.splitlines() if "mirrored-copies" in l and "Mirrored copies" in l)
     assert "in decline: 2 projects moved from it (to tracked-placement (2))" in line
-    assert "five-star-recomp" in line
+    assert "owner/gamma" in line
     tracked = next(l for l in out.splitlines() if "tracked-placement" in l and "Tracked placement" in l)
     assert "in decline" not in tracked
     assert "design-notes/DN-0001/a--xcl.md" in out

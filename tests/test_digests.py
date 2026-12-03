@@ -2,7 +2,7 @@ from kb.digests import digest_path, proposals, review_needed, set_under_review
 from kb.load import load_digests
 from tests.helpers import RULES_YML, make_repo
 
-PROJECTS = ("xcl", "five-star-recomp", "victory")
+PROJECTS = ("owner/alpha", "owner/gamma", "owner/beta")
 
 
 def confirmed(n, projects=PROJECTS, start=1, topic="memory/placement", **extra):

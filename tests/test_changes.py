@@ -403,7 +403,7 @@ def test_unreadable_digest_is_invalid(tmp_path):
 # --- Design Notes ---
 
 NOTE = "design-notes/DN-0001/note.md"
-REP = "design-notes/DN-0001/alice--xcl.md"
+REP = "design-notes/DN-0001/alice.md"
 NEW_OPTION_SPEC = {"options": [*NOTE_DEFAULTS["options"],
                                {"id": "host-visible-heap", "name": "Host-visible heap", "state": "current"}],
                    "body": NOTE_BODY + "\nA host-visible heap avoids copies.\n"}
@@ -456,8 +456,8 @@ def test_note_with_a_finding_is_a_rule_change(tmp_path):
 
 
 def test_two_added_reports_must_be_split(tmp_path):
-    base, merged = note_trees(tmp_path, merged_reports=({}, {"account": "bob", "project": "victory"}))
-    changes = [Change("A", REP, "100644"), Change("A", "design-notes/DN-0001/bob--victory.md", "100644")]
+    base, merged = note_trees(tmp_path, merged_reports=({}, {"account": "bob", "project": "owner/beta"}))
+    changes = [Change("A", REP, "100644"), Change("A", "design-notes/DN-0001/bob.md", "100644")]
     c = classify(changes, base, merged)
     assert c.kind == INVALID and SPLIT in c.problems[0]
 
@@ -465,7 +465,7 @@ def test_two_added_reports_must_be_split(tmp_path):
 def test_added_note_without_report_is_invalid(tmp_path):
     base, merged = trees(tmp_path, {}, {"notes": [{}]})
     c = classify(one("A", NOTE), base, merged)
-    assert c.kind == INVALID and "design-notes/<id>/<login>--<project>.md" in c.problems[0]
+    assert c.kind == INVALID and "design-notes/<id>/<login>.md" in c.problems[0]
 
 
 @pytest.mark.parametrize("appended", ["\n===\n", "\nNew.\n\n[x]: https://example.com\n", "Glued to the last line.\n"])

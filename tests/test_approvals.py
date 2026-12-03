@@ -13,7 +13,7 @@ HEAD, OLD = "head5678", "old01234"
 
 
 def repo(tmp_path, **extra):
-    spec = {"findings": [{"id": "F-0001", "author": "author1", "project": "xcl"}],
+    spec = {"findings": [{"id": "F-0001", "author": "author1", "project": "owner/alpha"}],
             "maintainers": MAINTAINERS, **extra}
     return make_repo(tmp_path, **spec)
 
@@ -100,14 +100,14 @@ def test_pending_review_is_ignored():
 # --- counting ---
 
 def test_member_of_source_project_does_not_count_for_promotion(tmp_path):
-    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"xcl": ["M2"]})
+    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"owner/alpha": ["M2"]})
     assert isinstance(result, ApprovalResult)
     assert (result.ok, result.approvers, result.need) == (False, ["m1"], 2)
     assert result.message == "1 of 2 maintainer approvals"
 
 
 def test_promotion_with_two_independent_maintainers_passes(tmp_path):
-    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"victory": ["m2"]})
+    result = run(tmp_path, PROMOTION, approved("m1", "m2"), members={"owner/beta": ["m2"]})
     assert result.ok and result.approvers == ["m1", "m2"]
     assert result.message == "2 of 2 maintainer approvals"
 
@@ -252,7 +252,7 @@ def test_bot_digest_counts_both_maintainers(tmp_path):
 
 # --- Design Notes ---
 
-REP = "design-notes/DN-0001/alice--xcl.md"
+REP = "design-notes/DN-0001/alice.md"
 
 
 def note_eval(tmp_path, kind, reviews, author="alice", labels=(), reports=()):

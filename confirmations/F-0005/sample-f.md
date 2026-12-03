@@ -2,7 +2,7 @@
 finding: F-0005
 account: sample-f
 kind: confirm
-project: five-star-recomp
+project: sample/gamma
 commit: '0000000'
 gpu: nvidia
 driver: sample

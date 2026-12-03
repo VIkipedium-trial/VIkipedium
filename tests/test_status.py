@@ -9,12 +9,12 @@ from tests.helpers import make_repo, rules
 RULES = rules()
 
 
-def conf(acct, project="xcl", gpu="nvidia", kind="confirm", resolved=False):
+def conf(acct, project="owner/alpha", gpu="nvidia", kind="confirm", resolved=False):
     return Confirmation("F-0001", acct, kind, project, "abc1234", gpu, "1.0", resolved, "ok", Path("x.md"))
 
 
 def finding(status="proposed", gpu=("any",), author="author1"):
-    return Finding("F-0001", "t", status, "memory/placement", "xcl", author, Scope(gpu, "any"),
+    return Finding("F-0001", "t", status, "memory/placement", "owner/alpha", author, Scope(gpu, "any"),
                    None, date(2026, 12, 1), "b", Path("F-0001.md"))
 
 
@@ -22,8 +22,8 @@ def accounts(n):
     return {f"d{i}" for i in range(n)}
 
 
-# d0, d1 belong to xcl; d2, d3 to victory; anyone else is an outsider.
-MEMBERS = {"xcl": {"d0", "d1"}, "victory": {"d2", "d3"}}
+# d0, d1 belong to owner/alpha; d2, d3 to owner/beta; anyone else is an outsider.
+MEMBERS = {"owner/alpha": {"d0", "d1"}, "owner/beta": {"d2", "d3"}}
 
 
 def test_four_from_two_projects_confirms():
@@ -32,7 +32,7 @@ def test_four_from_two_projects_confirms():
 
 
 def test_four_from_one_project_and_an_outsider_confirms():
-    members = {"xcl": {"d0", "d1", "d2"}}
+    members = {"owner/alpha": {"d0", "d1", "d2"}}
     cs = [conf(f"d{i}") for i in range(4)]
     assert compute(finding(), cs, accounts(4), members, RULES).status == "confirmed"
 
@@ -43,7 +43,7 @@ def test_four_outsiders_stay_proposed():
 
 
 def test_four_from_one_project_stay_proposed():
-    members = {"xcl": accounts(4)}
+    members = {"owner/alpha": accounts(4)}
     cs = [conf(f"d{i}") for i in range(4)]
     assert compute(finding(), cs, accounts(4), members, RULES).status == "proposed"
 
@@ -54,8 +54,8 @@ def test_three_is_not_enough():
 
 
 def test_declared_project_is_not_the_origin():
-    members = {"xcl": accounts(4)}
-    cs = [conf(f"d{i}", "victory") for i in range(4)]
+    members = {"owner/alpha": accounts(4)}
+    cs = [conf(f"d{i}", "owner/beta") for i in range(4)]
     assert compute(finding(), cs, accounts(4), members, RULES).status == "proposed"
 
 
@@ -66,7 +66,7 @@ def test_one_vendor_narrows_scope():
 
 def test_author_and_ineligible_do_not_count():
     cs = [conf("author1"), conf("outsider")] + [conf(f"d{i}") for i in range(3)]
-    members = {**MEMBERS, "xcl": {"author1", "d0", "d1"}}
+    members = {**MEMBERS, "owner/alpha": {"author1", "d0", "d1"}}
     assert compute(finding(), cs, {"author1"} | accounts(3), members, RULES).status == "proposed"
 
 
@@ -106,7 +106,7 @@ def _confs(gpus):
 def _repo(tmp_path, gpus, **finding_extra):
     return make_repo(tmp_path, findings=[{"id": "F-0001", **finding_extra}, {"id": "F-0002"}],
                      confirmations=_confs(gpus),
-                     members={"xcl": ["d0", "d1"], "victory": ["d2", "d3"]})
+                     members={"owner/alpha": ["d0", "d1"], "owner/beta": ["d2", "d3"]})
 
 
 def test_apply_rewrites_only_changed_files(tmp_path):
@@ -130,12 +130,12 @@ def _cs(gpus):
 
 
 def test_list_scope_counts_only_listed_vendors():
-    members = {"xcl": {"d0", "d1"}, "victory": {"d2", "d3", "i0"}}
+    members = {"owner/alpha": {"d0", "d1"}, "owner/beta": {"d2", "d3", "i0"}}
     cs = _cs(["amd", "nvidia", "amd", "nvidia"]) + [conf("i0", gpu="intel")]
     result = compute(finding(gpu=("amd", "nvidia")), cs, accounts(4) | {"i0"}, members, RULES)
     assert result == StatusResult("confirmed", ("amd", "nvidia"))
     only_intel = [conf(f"i{i}", gpu="intel") for i in range(4)]
-    members = {"xcl": {"i0", "i1"}, "victory": {"i2", "i3"}}
+    members = {"owner/alpha": {"i0", "i1"}, "owner/beta": {"i2", "i3"}}
     assert compute(finding(gpu=("amd", "nvidia")), only_intel, {f"i{i}" for i in range(4)}, members,
                    RULES).status == "proposed"
 

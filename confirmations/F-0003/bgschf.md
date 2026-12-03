@@ -2,7 +2,7 @@
 finding: F-0003
 account: bgschf
 kind: confirm
-project: xcl
+project: sample/alpha
 commit: '0000000'
 gpu: nvidia
 driver: '560.94'

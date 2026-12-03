@@ -5,20 +5,20 @@ import pytest
 
 from kb.members import build_members, github_contributors
 
-PROJECTS = [{"name": "xcl", "repo": "ivall/xcl"}, {"name": "victory", "repo": "a/b"}]
+PROJECTS = [{"name": "owner/alpha", "repo": "ivall/xcl"}, {"name": "owner/beta", "repo": "a/b"}]
 
 
 def test_members_from_contributors():
     logins = {"ivall/xcl": ["Zed", "alice"], "a/b": ["Bob"]}
     result = build_members(PROJECTS, lambda repo: logins[repo], {})
-    assert result == {"xcl": ["alice", "zed"], "victory": ["bob"]}
+    assert result == {"owner/alpha": ["alice", "zed"], "owner/beta": ["bob"]}
 
 
 def test_sample_logins_are_kept():
-    current = {"xcl": ["sample-a", "old"], "victory": []}
+    current = {"owner/alpha": ["sample-a", "old"], "owner/beta": []}
     result = build_members(PROJECTS, lambda repo: ["Alice"], current)
-    assert result["xcl"] == ["alice", "sample-a"]
-    assert result["victory"] == ["alice"]
+    assert result["owner/alpha"] == ["alice", "sample-a"]
+    assert result["owner/beta"] == ["alice"]
 
 
 def test_failed_project_keeps_current_list():
@@ -27,9 +27,9 @@ def test_failed_project_keeps_current_list():
             raise OSError("404")
         return ["alice"]
 
-    current = {"victory": ["sample-d", "kept"]}
+    current = {"owner/beta": ["sample-d", "kept"]}
     result = build_members(PROJECTS, contributors, current)
-    assert result == {"xcl": ["alice"], "victory": ["sample-d", "kept"]}
+    assert result == {"owner/alpha": ["alice"], "owner/beta": ["sample-d", "kept"]}
 
 
 class FakeResponse(io.BytesIO):

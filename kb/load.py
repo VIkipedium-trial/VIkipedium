@@ -31,6 +31,11 @@ def _text(meta: dict, key: str) -> str:
     return "" if value is None else str(value)
 
 
+def _optional(meta: dict, key: str) -> str | None:
+    value = meta.get(key)
+    return None if value in (None, "") else str(value)
+
+
 def _date(value) -> date | None:
     if isinstance(value, date):
         return value
@@ -69,6 +74,7 @@ def finding_from(meta: dict, body: str, path: Path) -> Finding:
         body=body,
         path=path,
         sample=meta.get("sample") is True,
+        sealed=_optional(meta, "sealed"),
     )
 
 
@@ -85,6 +91,7 @@ def confirmation_from(meta: dict, body: str, path: Path) -> Confirmation:
         body=body,
         path=path,
         sample=meta.get("sample") is True,
+        sealed=_optional(meta, "sealed"),
     )
 
 

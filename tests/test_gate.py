@@ -124,7 +124,7 @@ def test_eligibility_is_read_from_base_not_from_the_pr(tmp_path):
 
 
 def test_member_of_a_tracked_project_is_eligible(tmp_path):
-    base, merged = submission(tmp_path, {"members": {"xcl": ["Carol"]}}, author="carol")
+    base, merged = submission(tmp_path, {"members": {"owner/alpha": ["Carol"]}}, author="carol")
     assert gate(added(F2), "CAROL", base, merged).action == "merge"
 
 
@@ -374,8 +374,8 @@ def test_digest_may_cite_only_findings_of_its_topic(tmp_path):
 # --- Design Notes ---
 
 NOTE = "design-notes/DN-0001/note.md"
-REP = "design-notes/DN-0001/alice--xcl.md"
-NOTE_BASE = {"members": {"xcl": ["alice"]}, "maintainers": ["bgschf"]}
+REP = "design-notes/DN-0001/alice.md"
+NOTE_BASE = {"members": {"owner/alpha": ["alice"]}, "maintainers": ["bgschf"]}
 HOST_HEAP = {"id": "host-visible-heap", "name": "Host-visible heap", "state": "current"}
 
 
@@ -395,7 +395,7 @@ def test_own_report_by_a_non_member_is_held(tmp_path):
     base, merged = note_trees(tmp_path, merged_reports=({"account": "bob"},))
     d = gate(added("design-notes/DN-0001/bob--xcl.md"), "bob", base, merged)
     assert (d.action, d.labels) == ("hold", ["needs-maintainer"])
-    assert "not a member of xcl" in d.message
+    assert "not a member of owner/alpha" in d.message
 
 
 def test_needs_maintainer_label_holds_a_report(tmp_path):
@@ -467,7 +467,7 @@ def new_note_trees(tmp_path, base_notes=({},), **note):
 
 
 NEW_NOTE_CHANGES = [Change("A", "design-notes/DN-0002/note.md", "100644"),
-                    Change("A", "design-notes/DN-0002/alice--xcl.md", "100644")]
+                    Change("A", "design-notes/DN-0002/alice.md", "100644")]
 
 
 def test_new_note_is_held(tmp_path):
@@ -554,14 +554,14 @@ def test_new_option_from_a_non_member_is_flagged(tmp_path):
     changes = [Change("M", NOTE, "100644"), Change("A", "design-notes/DN-0001/bob--xcl.md", "100644")]
     d = gate(changes, "bob", base, merged)
     assert (d.action, d.kind, d.labels) == ("hold", "new-option", ["design-note", "needs-maintainer"])
-    assert "not a member of xcl" in d.message
+    assert "not a member of owner/alpha" in d.message
 
 
 def test_new_note_from_a_non_member_is_flagged(tmp_path):
     base, merged = new_note_trees(tmp_path)
-    (base / "members.yml").write_text("xcl: [someone]\n", encoding="utf-8")
+    (base / "members.yml").write_text("owner/alpha: [someone]\n", encoding="utf-8")
     d = gate(NEW_NOTE_CHANGES, "alice", base, merged)
-    assert d.labels == ["design-note", "needs-maintainer"] and "not a member of xcl" in d.message
+    assert d.labels == ["design-note", "needs-maintainer"] and "not a member of owner/alpha" in d.message
 
 
 def test_unlisted_option_message_does_not_echo_untrusted_text(tmp_path):
