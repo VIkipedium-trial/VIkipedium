@@ -78,3 +78,8 @@ def test_pagination_follows_link_header_and_sends_token():
     assert github_contributors("a/b", "tok", opener=opener) == ["a", "b"]
     assert seen[1].full_url == "https://api.github.com/next"
     assert seen[0].get_header("Authorization") == "Bearer tok"
+
+
+def test_member_keys_are_normalized_and_merged():
+    result = build_members(["owner/alpha"], lambda repo: ["new"], {"Owner/Alpha": ["Old"]})
+    assert result == {"owner/alpha": ["new", "old"]}

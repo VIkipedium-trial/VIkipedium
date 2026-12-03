@@ -48,7 +48,7 @@ never counts toward it.
 - `findings/<topic>/<id>.md` — one Finding per file; the id is `F-` and four or more digits (`python -m kb next-id`)
 - `confirmations/<finding-id>/<login>.md` — one confirmation or dispute per account
 - `digests/<topic>.md` — the adopted summary of a Topic, drafted by an LLM from its confirmed Findings
-- `design-notes/<id>/note.md`, `design-notes/<id>/<login>--<project>.md` — a design question with its options, and each project's report of what it did and observed (`python -m kb next-id --note`)
+- `design-notes/<id>/note.md`, `design-notes/<id>/<login>.md` — a design question with its options, and each project's report of what it did and observed (`python -m kb next-id --note`)
 - `topics.yml`, `rules.yml`, `counts.yml`, `seal-key.pub`, `CONTRIBUTORS`, `MAINTAINERS`
 - `RULES.md` — the rules in plain text (thresholds, paths, what is held and who approves it)
 - `skills/` — instructions for developers' LLM agents (see Skills)

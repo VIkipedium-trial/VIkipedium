@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash  # -eo pipefail: a refused sync fails the run
+
 concurrency:
   group: private-store-writer
   cancel-in-progress: false

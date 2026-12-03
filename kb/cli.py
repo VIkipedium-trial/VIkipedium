@@ -142,7 +142,12 @@ def _counts(root: Path, write: bool) -> int:
     """Print (or --write) the Design Note counts; sealed reports need KB_SEAL_KEY."""
     key = _seal_key()
     if write:
-        print("counts.yml changed" if write_counts(root, key) else "counts.yml unchanged")
+        try:
+            changed = write_counts(root, key)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print("counts.yml changed" if changed else "counts.yml unchanged")
         return 0
     for note_id, options in compute_counts(root, key).items():
         for option, c in options.items():

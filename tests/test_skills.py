@@ -166,3 +166,19 @@ def test_search_explains_counts_without_names():
     text = skill("search")
     assert "counts" in text and "projects A and B" not in text
 
+
+def test_confirm_pr_body_never_names_the_project():
+    text = skill("confirm")
+    assert '--body "<one line: environment>"' not in text
+    assert "never the project or the commit" in text
+
+
+def test_report_flow_asks_before_writing_the_file():
+    text = skill("submit")
+    ask = text.index("Ask the show-or-hide question for the report")
+    assert ask < text.index("**Send** as in sections 5 to 7")
+
+
+def test_no_doc_puts_the_project_in_a_report_file_name():
+    for path in (ROOT / "RULES.md", ROOT / "README.md", *ROOT.glob("skills/*/SKILL.md")):
+        assert "<login>--<project>" not in path.read_text(encoding="utf-8"), path.name

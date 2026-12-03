@@ -194,10 +194,14 @@ Write the question and the options neutrally, with no recommendation; the
 maintainer who reviews a new note checks that first. A note needs at least
 two options.
 
+Ask the show-or-hide question for the report before you write the file,
+as in section 4 (default: hidden, `sealed:` from `python -m kb seal`). A
+report body says what the project did: keep the repository's name, links and
+commit hashes out of it when the project is hidden.
+
 **Send** as in sections 5 to 7: a branch `note/<id>-<login>`,
 `python -m kb validate`, show the files and wait for an explicit yes, then
-Ask the show-or-hide question for the report too. Commit
-(`Design Note <id>: report from <login>`, or
+commit (`Design Note <id>: report from <login>`, or
 `Design Note <id>: <title>` for a new note), push, open the pull request and
 `git switch main`. If the developer declined, `git switch main` and
 `git branch -D <branch>`. Tell them what happens next: a report from a contributor

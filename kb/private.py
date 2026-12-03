@@ -62,7 +62,7 @@ def load_private(path: Path | None) -> Private:
             raise DocumentError(members_file, "must map each owner/repo to a list of logins")
         for project, logins in data.items():
             if pid := project_id(str(project)):
-                members[pid] = frozenset(str(login).lower() for login in logins or [])
+                members[pid] = members.get(pid, frozenset()) | {str(login).lower() for login in logins or []}
     # Usable only with a tracked list and a membership mapping: an empty or truncated store
     # would close eligible people, so the gate fails instead.
     return Private(tracked, members, bool(tracked) and isinstance(data, dict))

@@ -449,3 +449,12 @@ def test_status_checkout_has_full_history():
     checkout = next(s for s in steps(load(WORKFLOW_DIR / "status.yml"))
                     if s.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_private_store_templates_fail_on_pipe_errors():
+    for path in TEMPLATES.glob("*.yml"):
+        assert load(path).get("defaults") == {"run": {"shell": "bash"}}, path.name
+
+
+def test_private_checkout_is_git_ignored():
+    assert "private/" in (ROOT / ".gitignore").read_text(encoding="utf-8").split()

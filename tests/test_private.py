@@ -85,3 +85,10 @@ def test_empty_or_shapeless_store_is_not_configured(tmp_path, name, text):
     store = make_private(tmp_path / "store")
     (store / name).write_text(text, encoding="utf-8")
     assert load_private(store).configured is False
+
+
+def test_member_keys_differing_in_case_are_merged(tmp_path):
+    from tests.helpers import make_private
+    store = make_private(tmp_path / "store")
+    (store / "members.yml").write_text("Owner/Alpha: [a]" + chr(10) + "owner/alpha: [b]" + chr(10), encoding="utf-8")
+    assert load_private(store).members["owner/alpha"] == frozenset({"a", "b"})

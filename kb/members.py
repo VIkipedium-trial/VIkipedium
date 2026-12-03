@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from kb.private import load_private
+from kb.private import load_private, project_id
 
 API = "https://api.github.com"
 NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
@@ -44,7 +44,10 @@ def build_members(projects: list[str], contributors: Callable[[str], list[str]],
                   current: dict[str, list[str]]) -> dict[str, list[str]]:
     """Project id -> sorted lowercased logins: the current lists plus what each project's
     contributors are now. A project that fails (HTTP 451, 404, network) keeps its list."""
-    result = {str(p): {str(login).lower() for login in logins or []} for p, logins in current.items()}
+    result: dict[str, set[str]] = {}
+    for key, logins in current.items():  # hand-edited keys may differ in case or form
+        project = project_id(str(key)) or str(key)
+        result.setdefault(project, set()).update(str(login).lower() for login in logins or [])
     for project in projects:
         try:
             fetched = {login.lower() for login in contributors(project)}

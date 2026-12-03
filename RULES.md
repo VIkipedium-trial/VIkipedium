@@ -129,8 +129,10 @@ observed.
   or `superseded`, and `superseded_by` when superseded); the body gives the
   context and one paragraph per option. Option ids are never removed or
   renamed.
-- **Reports.** `design-notes/DN-0001/<login>--<project>.md` is one account's
-  experience in one tracked project: `uses` (the option the project uses
+- **Reports.** `design-notes/DN-0001/<login>.md` is one account's
+  experience in one tracked project (a second project of the same account on
+  the same note is `<login>--2.md`, and so on; the file name never names the
+  project): `uses` (the option the project uses
   now, or `none`), `previously` (the options it used before) and `updated`.
   One report per account per project per note. A report is lived experience
   only: what the project did, and why it moved; a suggestion ("I think X

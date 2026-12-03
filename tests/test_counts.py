@@ -61,3 +61,12 @@ def test_counts_skip_a_sealed_value_copied_from_another_account(tmp_path):
     copied = {**hidden("owner/beta", "b"), "account": "z", "uses": "mirrored-copies"}
     root = make_repo(tmp_path, notes=[{}], reports=[copied])
     assert compute_counts(root, KEY)["DN-0001"]["mirrored-copies"]["using"] == 0
+
+
+def test_counts_refuse_to_write_without_key_when_reports_are_sealed(tmp_path):
+    import pytest
+    from kb.counts import CountsError
+    root = make_repo(tmp_path, notes=[{}], reports=[{**hidden("owner/beta", "b"), "uses": "mirrored-copies"}])
+    with pytest.raises(CountsError):
+        write_counts(root, None)
+    assert not (root / "counts.yml").exists()

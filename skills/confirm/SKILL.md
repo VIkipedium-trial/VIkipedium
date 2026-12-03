@@ -116,8 +116,10 @@ If the developer declined, discard the draft: `git switch main`, then
 1. Commit with the message `Confirm <id>` (or `Dispute <id>`).
 2. Push the branch. If the developer has no write access to the
    repository, push to their fork (`gh repo fork --remote`, then push to it).
-3. `gh pr create --title "Confirm <id>" --body "<one line: environment>"`
-   (or `Dispute <id>`).
+3. `gh pr create --title "Confirm <id>" --body "<gpu>, driver <driver>"`
+   (or `Dispute <id>`): never the project or the commit in the title or the
+   body, not even when the file shows them. Show the title and body to the
+   developer before running it.
 4. Tell them the PR link and what happens next: a confirmation from an
    eligible account merges automatically; a dispute is read by an automated
    triage, merges if it is clean, sets the Finding to `disputed`, and a
