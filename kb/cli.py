@@ -1,5 +1,5 @@
-"""Command line: python -m kb validate | status [--write] | promotions | promote ID | next-id
-| launch-check | members [--write] | gate --base DIR --merged DIR --changes FILE --pr FILE
+"""Command line: python -m kb validate | status [--write] --private DIR | promotions --private DIR
+| promote ID --private DIR | counts [--write] | next-id | launch-check | members [--write] | gate --base DIR --merged DIR --changes FILE --pr FILE
 | approvals --base DIR --merged DIR --changes FILE --pr FILE --reviews FILE [--decision FILE]
 | triage --base DIR --merged DIR --changes FILE --pr FILE --decision FILE
 | find [TERM...] [--status S] [--topic T] [--gpu V] | pending --login L [--topic T] [--gpu V]
@@ -24,8 +24,8 @@ from kb.launch import sample_leftovers
 from kb.llm import Complete, LLMUnavailable, from_env
 from kb.members import run as run_members
 from kb.model import Finding
-from kb.load import load_rules
-from kb.notes import find_notes, load_notes, load_reports, next_note_id, option_counts
+from kb.counts import compute_counts, read_counts, write_counts
+from kb.notes import find_notes, load_notes, load_reports, next_note_id
 from kb.private import EMPTY, load_private, project_id
 from kb.query import find, hidden_pending, pending, standing
 from kb.seal import (PUBLIC_KEY_FILE, SealError, generate_keypair, load_public_key,
@@ -46,13 +46,13 @@ def _validate(root: Path) -> int:
     return 0
 
 
-def _status(root: Path, write: bool) -> int:
+def _status(root: Path, write: bool, private_dir: Path) -> int:
     problems = validate_repo(root)
     if problems:
         print(f"Repository is invalid ({len(problems)} problems); run 'python -m kb validate'.")
         return 1
     try:
-        changed = apply(root, EMPTY, write=write)
+        changed = apply(root, load_private(private_dir), write=write)
     except DocumentError as exc:
         print(f"Cannot count statuses: {exc}")
         return 1
@@ -64,14 +64,14 @@ def _status(root: Path, write: bool) -> int:
     return 0
 
 
-def _promotions(root: Path) -> int:
-    for finding_id in promotions(root, EMPTY):
+def _promotions(root: Path, private_dir: Path) -> int:
+    for finding_id in promotions(root, load_private(private_dir)):
         print(finding_id)
     return 0
 
 
-def _promote(root: Path, finding_id: str) -> int:
-    if promote(root, EMPTY, finding_id):
+def _promote(root: Path, finding_id: str, private_dir: Path) -> int:
+    if promote(root, load_private(private_dir), finding_id):
         print(f"{finding_id} promoted")
         return 0
     print(f"{finding_id} is not promotable")
@@ -133,8 +133,20 @@ def _note_line(note) -> str:
     return f"{note.id} | {note.topic} | {note.status} | {note.title}"
 
 
-def _projects(names: list[str]) -> str:
-    return f"{len(names)} ({', '.join(names)})" if names else "0"
+def _projects(n: int) -> str:
+    return f"{n} project" + ("" if n == 1 else "s")
+
+
+def _counts(root: Path, write: bool) -> int:
+    """Print (or --write) the Design Note counts; sealed reports need KB_SEAL_KEY."""
+    key = _seal_key()
+    if write:
+        print("counts.yml changed" if write_counts(root, key) else "counts.yml unchanged")
+        return 0
+    for note_id, options in compute_counts(root, key).items():
+        for option, c in options.items():
+            print(f"{note_id} {option}: using {c['using']}; left {c['left']}")
+    return 0
 
 
 def _show_note(root: Path, note_id: str) -> int:
@@ -146,20 +158,23 @@ def _show_note(root: Path, note_id: str) -> int:
     print(f"{note.id} [{note.status}] {note.title}")
     print(f"topic: {note.topic}; author: {note.author}; created: {note.created}")
     print("options:")
-    counts = {c.option: c for c in option_counts(note, reports, load_rules(root))}
+    counts = read_counts(root).get(note.id)
+    if counts is None:
+        print("  (counts not computed yet: the status workflow writes counts.yml)")
     for option in note.options:
-        c = counts[option.id]
         state = f"superseded by {option.superseded_by}" if option.state == "superseded" else option.state
-        went = ", ".join(f"to {target} ({n})" for target, n in sorted(c.went.items()))
-        line = (f"- {option.id} \"{option.name}\" ({state}): using {_projects(c.using)}; "
-                f"left {_projects(c.left)}")
-        if c.in_decline:
-            line += f"; in decline: {len(c.left)} projects moved from it ({went})"
+        line = f"- {option.id} \"{option.name}\" ({state})"
+        c = (counts or {}).get(option.id)
+        if c is not None:
+            line += f": using {_projects(c['using'])}; left {_projects(c['left'])}"
+            if c["in_decline"]:
+                went = ", ".join(f"to {target} ({n})" for target, n in sorted(c["went"].items()))
+                line += f"; in decline: {c['left']} projects moved from it ({went})"
         print(line)
     print("reports:")
-    for r in sorted(reports, key=lambda r: (r.project, r.account.lower())):
+    for r in sorted(reports, key=lambda r: (r.account.lower(), r.path.name)):
         previously = ", ".join(r.previously) or "-"
-        print(f"- {r.account} / {r.project}: uses {r.uses}; previously {previously}; "
+        print(f"- {r.account} / {_shown(r)}: uses {r.uses}; previously {previously}; "
               f"updated {r.updated} ({r.path.relative_to(root).as_posix()})")
     return 0
 
@@ -341,9 +356,14 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("validate", help="check every file in the repository")
     status = commands.add_parser("status", help="show (or --write) status changes")
     status.add_argument("--write", action="store_true", help="rewrite the changed Findings")
-    commands.add_parser("promotions", help="list Findings the maintainer path can promote")
+    promotions_cmd = commands.add_parser("promotions", help="list Findings the maintainer path can promote")
     promote_cmd = commands.add_parser("promote", help="promote one Finding by the maintainer path")
     promote_cmd.add_argument("finding_id")
+    for cmd in (status, promotions_cmd, promote_cmd):
+        cmd.add_argument("--private", type=Path, required=True,
+                         help="checkout of the private store (memberships and the tracked list)")
+    counts_cmd = commands.add_parser("counts", help="show (or --write) the Design Note counts")
+    counts_cmd.add_argument("--write", action="store_true", help="write counts.yml")
     next_id = commands.add_parser("next-id", help="print the next free Finding id")
     next_id.add_argument("--note", action="store_true", help="the next free Design Note id instead")
     members = commands.add_parser("members", help="generate members.yml from GitHub")
@@ -406,11 +426,13 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
     if args.command == "validate":
         return _validate(root)
     if args.command == "status":
-        return _status(root, args.write)
+        return _status(root, args.write, args.private)
     if args.command == "promotions":
-        return _promotions(root)
+        return _promotions(root, args.private)
     if args.command == "promote":
-        return _promote(root, args.finding_id)
+        return _promote(root, args.finding_id, args.private)
+    if args.command == "counts":
+        return _counts(root, args.write)
     if args.command == "seal":
         return _seal(root, args.project, args.commit)
     if args.command == "keygen":

@@ -17,8 +17,8 @@ its Python environment, after `git switch main && git pull`.
 
 ## 1. Is the person a maintainer?
 
-`gh api user --jq .login`, then `python -m kb eligible <login>`. If the
-output does not include `maintainer`, say that this skill is for
+`gh api user --jq .login`, then look the login up in `MAINTAINERS`
+(case-insensitive). If it is not there, say that this skill is for
 maintainers and stop. Their approval would not count anyway.
 
 ## 2. The queue

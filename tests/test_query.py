@@ -112,3 +112,14 @@ def test_standing_unknown_id_raises_keyerror(tmp_path):
 def test_next_step_never_mentions_origins(tmp_path):
     root = make_repo(tmp_path, findings=[{"id": "F-0001"}], confirmations=[{"account": "alice"}])
     assert "origin" not in standing(root, "F-0001").next_step
+
+
+def test_show_without_store(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}],
+                     confirmations=[{"account": f"d{i}"} for i in range(4)], contributors=[])
+    import shutil
+    from tests.helpers import private_for
+    shutil.rmtree(private_for(root), ignore_errors=True)
+    s = standing(root, "F-0001")
+    assert len(s.counted) == 4
+    assert s.next_step == "meets the community path: the next status run confirms it"

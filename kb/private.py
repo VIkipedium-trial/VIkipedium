@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from kb.errors import DocumentError
 from kb.load import _read_yaml
 
 _URL = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/", re.IGNORECASE)
@@ -55,7 +56,10 @@ def load_private(path: Path | None) -> Private:
                         and (pid := project_id(str(e.get("repo", "")))))
     members: dict[str, frozenset[str]] = {}
     if members_file.is_file():
-        for project, logins in (_read_yaml(members_file) or {}).items():
+        data = _read_yaml(members_file) or {}
+        if not isinstance(data, dict) or not all(isinstance(v, list | None) for v in data.values()):
+            raise DocumentError(members_file, "must map each owner/repo to a list of logins")
+        for project, logins in data.items():
             if pid := project_id(str(project)):
                 members[pid] = frozenset(str(login).lower() for login in logins or [])
     return Private(tracked, members, members_file.is_file())

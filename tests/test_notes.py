@@ -4,6 +4,10 @@ from kb.notes import (NOTE_PATH, REPORT_PATH, load_notes, load_reports, next_not
 from tests.helpers import REPORT_BODY, RULES_YML, make_repo, write_document
 
 
+def SHOWN(report):
+    return report.project
+
+
 def test_report_path_splits_login_and_number():
     assert REPORT_PATH.match("design-notes/DN-0001/sample-a.md").groups() == ("DN-0001", "sample-a", None)
     assert REPORT_PATH.match("design-notes/DN-0001/sample-a--2.md").groups() == ("DN-0001", "sample-a", "2")
@@ -36,7 +40,7 @@ def counts(tmp_path, reports, rules_yml=None):
     if rules_yml:
         (root / "rules.yml").write_text(rules_yml, encoding="utf-8")
     [note] = load_notes(root)
-    return {c.option: c for c in option_counts(note, load_reports(root), load_rules(root))}
+    return {c.option: c for c in option_counts(note, load_reports(root), load_rules(root), SHOWN)}
 
 
 LEFT_MIRRORED = {"uses": "tracked-placement", "previously": ["mirrored-copies"]}
@@ -48,7 +52,7 @@ def test_decline_needs_min_projects_and_more_left_than_using(tmp_path):
                           {"account": "c", "project": "owner/gamma", "uses": "mirrored-copies"}]
     c = counts(tmp_path / "1", two_left_one_using)["mirrored-copies"]
     assert (c.using, c.left, c.went, c.in_decline) == (
-        ["owner/gamma"], ["owner/alpha", "owner/beta"], {"tracked-placement": 2}, True)
+        1, 2, {"tracked-placement": 2}, True)
     assert counts(tmp_path / "1", two_left_one_using)["tracked-placement"].in_decline is False
 
     one_left = [{"account": "a", "project": "owner/alpha", **LEFT_MIRRORED}]
@@ -68,8 +72,8 @@ def test_decline_not_when_as_many_use_it(tmp_path):
                    {"note": "DN-0001", "account": "d", "project": "owner/delta", "uses": "mirrored-copies",
                     "previously": [], "updated": "2026-12-02"}, REPORT_BODY)
     [note] = load_notes(root)
-    c = {c.option: c for c in option_counts(note, load_reports(root), load_rules(root))}
-    assert c["mirrored-copies"].using == ["owner/delta", "owner/gamma"]
+    c = {c.option: c for c in option_counts(note, load_reports(root), load_rules(root), SHOWN)}
+    assert c["mirrored-copies"].using == 2
     assert c["mirrored-copies"].in_decline is False
 
 
@@ -77,24 +81,30 @@ def test_latest_report_of_a_project_decides(tmp_path):
     root = make_repo(tmp_path, notes=[{}], reports=[
         {"account": "a", "project": "owner/alpha", "uses": "mirrored-copies", "updated": "2026-11-01"},
         {"account": "b", "project": "owner/alpha", **LEFT_MIRRORED, "updated": "2026-12-01"}])
-    assert project_positions(load_reports(root)) == {"owner/alpha": ("tracked-placement", {"mirrored-copies"})}
+    assert project_positions(load_reports(root), SHOWN) == {"owner/alpha": ("tracked-placement", {"mirrored-copies"})}
 
 
 def test_tie_breaks_by_account(tmp_path):
     root = make_repo(tmp_path, notes=[{}], reports=[
         {"account": "Zed", "project": "owner/alpha", "uses": "mirrored-copies"},
         {"account": "amy", "project": "owner/alpha", "uses": "tracked-placement"}])
-    assert project_positions(load_reports(root))["owner/alpha"][0] == "mirrored-copies"
+    assert project_positions(load_reports(root), SHOWN)["owner/alpha"][0] == "mirrored-copies"
 
 
 def test_project_back_on_an_option_is_not_left(tmp_path):
     c = counts(tmp_path, [
         {"account": "a", "project": "owner/alpha", **LEFT_MIRRORED, "updated": "2026-11-01"},
         {"account": "b", "project": "owner/alpha", "uses": "mirrored-copies", "updated": "2026-12-01"}])
-    assert (c["mirrored-copies"].using, c["mirrored-copies"].left) == (["owner/alpha"], [])
+    assert (c["mirrored-copies"].using, c["mirrored-copies"].left) == (1, 0)
 
 
 def test_none_counts_as_left_and_went_none(tmp_path):
     c = counts(tmp_path, [{"account": "a", "project": "owner/alpha", "uses": "none",
                            "previously": ["mirrored-copies"]}])
-    assert (c["mirrored-copies"].left, c["mirrored-copies"].went) == (["owner/alpha"], {"none": 1})
+    assert (c["mirrored-copies"].left, c["mirrored-copies"].went) == (1, {"none": 1})
+
+
+def test_positions_skip_reports_without_a_project(tmp_path):
+    root = make_repo(tmp_path, notes=[{}], reports=[{"account": "a"}, {"account": "b", "project": "owner/beta"}])
+    positions = project_positions(load_reports(root), lambda r: None if r.account == "a" else r.project)
+    assert list(positions) == ["owner/beta"]

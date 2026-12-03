@@ -45,3 +45,11 @@ def test_store_without_members_file_is_not_configured(tmp_path):
 
 def test_private_is_a_value():
     assert Private(frozenset(), {}, False) == EMPTY
+
+
+def test_malformed_members_file_is_a_document_error(tmp_path):
+    import pytest
+    from kb.errors import DocumentError
+    (tmp_path / "members.yml").write_text("- a" + chr(10), encoding="utf-8")
+    with pytest.raises(DocumentError, match="members.yml"):
+        load_private(tmp_path)

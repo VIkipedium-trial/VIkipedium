@@ -20,11 +20,11 @@ files as part of this skill.
 
 1. `gh api user --jq .login` gives their GitHub login.
 2. `git switch main && git pull` in the clone.
-3. `python -m kb eligible <login>`. If it prints `not eligible`, stop:
-   tell them that only members of a tracked project and accounts approved
-   through an access request can confirm, and that they can open an
-   "Access request" issue in the knowledge repository. A pull request from
-   an ineligible account is closed automatically.
+3. Do not check eligibility here: a clone cannot tell (the tracked list is
+   private). Tell them once that only contributors of a tracked project and
+   accounts approved through an access request can confirm; the gate closes a
+   pull request from any other account, with a note on how to open an
+   "Access request" issue.
 
 ## 2. Pending work in their area (when they ask)
 

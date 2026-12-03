@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -86,19 +87,24 @@ def next_note_id(root: Path) -> str:
 
 @dataclass(frozen=True)
 class OptionCount:
+    """How many projects use an option now and how many left it; counts only, no names."""
     option: str
-    using: list[str]
-    left: list[str]
+    using: int
+    left: int
     went: dict[str, int]
     in_decline: bool
 
 
-def project_positions(reports: list[Report]) -> dict[str, tuple[str, set[str]]]:
+def project_positions(reports: list[Report],
+                      project_of: Callable[[Report], str | None]) -> dict[str, tuple[str, set[str]]]:
     """Per project: what it uses now (its latest report; ties go to the account sorting last)
-    and the union of what its reports list in `previously`."""
+    and the union of what its reports list in `previously`. A report whose project is None
+    (sealed and unreadable here) is skipped."""
     by_project: dict[str, list[Report]] = {}
     for report in reports:
-        by_project.setdefault(report.project, []).append(report)
+        project = project_of(report)
+        if project is not None:
+            by_project.setdefault(project, []).append(report)
     positions = {}
     for project, group in by_project.items():
         latest = max(group, key=lambda r: (r.updated or date.min, r.account.lower()))
@@ -106,18 +112,19 @@ def project_positions(reports: list[Report]) -> dict[str, tuple[str, set[str]]]:
     return positions
 
 
-def option_counts(note: DesignNote, reports: list[Report], rules: Rules) -> list[OptionCount]:
-    """Per option, in the note's order: the projects using it now, the ones that left it and
+def option_counts(note: DesignNote, reports: list[Report], rules: Rules,
+                  project_of: Callable[[Report], str | None]) -> list[OptionCount]:
+    """Per option, in the note's order: how many projects use it now, how many left it and
     where they went; in decline when enough projects left it and more left than use it."""
-    positions = project_positions([r for r in reports if r.note == note.id])
+    positions = project_positions([r for r in reports if r.note == note.id], project_of)
     counts = []
     for option in note.options:
-        using = sorted(p for p, (uses, _) in positions.items() if uses == option.id)
-        left = sorted(p for p, (uses, before) in positions.items()
-                      if option.id in before and uses != option.id)
-        went = dict(Counter(positions[p][0] for p in left))
+        using = [p for p, (uses, _) in positions.items() if uses == option.id]
+        left = [p for p, (uses, before) in positions.items()
+                if option.id in before and uses != option.id]
+        went = dict(sorted(Counter(positions[p][0] for p in left).items()))
         in_decline = len(left) >= rules.design_decline_min_projects and len(left) > len(using)
-        counts.append(OptionCount(option.id, using, left, went, in_decline))
+        counts.append(OptionCount(option.id, len(using), len(left), went, in_decline))
     return counts
 
 

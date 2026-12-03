@@ -88,7 +88,6 @@ Every skill asks the developer before sending anything.
     python -m kb find wave      # Findings holding every term (--status, --topic, --gpu)
     python -m kb pending --login LOGIN  # proposed Findings that login can still test
     python -m kb show F-0001    # where a Finding stands: who counts, what it still needs
-    python -m kb eligible LOGIN # whether a login may submit and confirm
     python -m kb comment        # build the gate comment (used by the gate workflow)
     python -m kb digest-proposals         # topics that need a Digest proposal
     python -m kb digest-draft TOPIC       # LLM draft of that Digest (used by the status workflow)

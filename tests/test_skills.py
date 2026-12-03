@@ -82,7 +82,7 @@ def test_install_guide_sections():
 
 def test_readme_kb_commands_exist():
     named = set(KB_COMMAND.findall((ROOT / "README.md").read_text(encoding="utf-8")))
-    assert {"find", "pending", "show", "eligible"} <= named <= commands()
+    assert {"find", "pending", "show"} <= named <= commands()
 
 
 def skill(name: str) -> str:
@@ -103,9 +103,9 @@ def test_writing_skills_return_to_main():
         assert "declined" in text and "git branch -D" in text, name
 
 
-def test_review_skill_checks_maintainer_by_inclusion():
+def test_review_skill_checks_maintainer_in_the_maintainers_file():
     text = skill("review")
-    assert "not include `maintainer`" in text and "gh pr checks" in text
+    assert "look the login up in `MAINTAINERS`" in text and "gh pr checks" in text
 
 
 def test_install_clones_over_https_and_chains_commands():

@@ -1,10 +1,17 @@
-import pytest
-
+import base64
 import json
 
+import pytest
+
 from kb.cli import main
+from kb.counts import write_counts
 from kb.load import load_findings
-from tests.helpers import make_repo
+from kb.seal import generate_keypair, seal
+from tests.helpers import make_repo, private_for
+
+
+def private(root):
+    return ["--private", str(private_for(root))]
 
 
 def confirmed_repo(tmp_path, **extra):
@@ -26,21 +33,29 @@ def test_validate_fails_with_message(tmp_path, capsys):
 
 def test_status_dry_run_writes_nothing(tmp_path, capsys):
     root = confirmed_repo(tmp_path, findings=[{"id": "F-0001"}])
-    assert main(["status"], root) == 0
+    assert main(["status", *private(root)], root) == 0
     assert "F-0001" in capsys.readouterr().out
     assert load_findings(root)[0].status == "proposed"
 
 
 def test_status_write_applies(tmp_path):
     root = confirmed_repo(tmp_path, findings=[{"id": "F-0001"}])
-    assert main(["status", "--write"], root) == 0
+    assert main(["status", "--write", *private(root)], root) == 0
     assert load_findings(root)[0].status == "confirmed"
 
 
 def test_status_write_refuses_invalid_repo(tmp_path):
     root = confirmed_repo(tmp_path, findings=[{"id": "F-0001", "body": "No verification line."}])
-    assert main(["status", "--write"], root) == 1
+    assert main(["status", "--write", *private(root)], root) == 1
     assert load_findings(root)[0].status == "proposed"
+
+
+def test_status_requires_private(tmp_path):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}])
+    for argv in (["status"], ["status", "--write"], ["promotions"], ["promote", "F-0001"]):
+        with pytest.raises(SystemExit) as exc:
+            main(argv, root)
+        assert exc.value.code == 2
 
 
 def test_next_id(tmp_path, capsys):
@@ -54,11 +69,16 @@ def test_next_id_when_empty(tmp_path, capsys):
 
 
 def test_launch_check_fails_on_samples(tmp_path, capsys):
-    root = make_repo(tmp_path, findings=[{"id": "F-0001", "sample": True}], contributors=["sample-a"],
-                     members={"owner/alpha": ["sample-b"]})
+    root = make_repo(tmp_path, findings=[{"id": "F-0001", "sample": True}], contributors=["sample-a"])
     assert main(["launch-check"], root) == 1
     out = capsys.readouterr().out
-    assert "F-0001" in out and "sample-a" in out and "sample-b" in out
+    assert "F-0001" in out and "sample-a" in out
+
+
+def test_launch_check_without_members_file(tmp_path, capsys):
+    root = make_repo(tmp_path, findings=[{"id": "F-0001"}])
+    (root / "members.yml").write_text("owner/alpha: [sample-b]\n", encoding="utf-8")
+    assert main(["launch-check"], root) == 0
 
 
 def test_launch_check_ok_without_samples(tmp_path):
@@ -67,8 +87,9 @@ def test_launch_check_ok_without_samples(tmp_path):
 
 def test_status_reports_bad_members_without_traceback(tmp_path, capsys):
     root = make_repo(tmp_path, findings=[{"id": "F-0001"}])
-    (root / "members.yml").write_text("- a\n")
-    assert main(["status"], root) == 1
+    (private_for(root) / "members.yml").write_text("- a\n")
+    assert main(["status", *private(root)], root) == 1
+    assert "Traceback" not in capsys.readouterr().err
 
 
 def test_launch_check_sees_quoted_sample_flag_as_invalid(tmp_path):
@@ -83,15 +104,16 @@ def _two_confirmations(tmp_path):
 
 
 def test_cli_promotions_lists_ids(tmp_path, capsys):
-    assert main(["promotions"], _two_confirmations(tmp_path)) == 0
+    root = _two_confirmations(tmp_path)
+    assert main(["promotions", *private(root)], root) == 0
     assert capsys.readouterr().out.split() == ["F-0001"]
 
 
 def test_cli_promote_writes_and_refuses(tmp_path):
     root = _two_confirmations(tmp_path)
-    assert main(["promote", "F-0001"], root) == 0
+    assert main(["promote", "F-0001", *private(root)], root) == 0
     assert load_findings(root)[0].status == "confirmed"
-    assert main(["promote", "F-0001"], root) == 1
+    assert main(["promote", "F-0001", *private(root)], root) == 1
 
 
 def test_cli_root_option(tmp_path, capsys):
@@ -285,9 +307,9 @@ def test_status_write_puts_digest_under_review(tmp_path, capsys):
     root = make_repo(tmp_path, findings=[{"id": "F-0001", "status": "confirmed"}],
                      confirmations=[{"account": "bob", "kind": "dispute", "body": "Did not hold.\n"}],
                      contributors=["bob"], digests=[{}])
-    assert main(["status"], root) == 0
+    assert main(["status", *private(root)], root) == 0
     assert capsys.readouterr().out.split() == ["F-0001"]
-    assert main(["status", "--write"], root) == 0
+    assert main(["status", "--write", *private(root)], root) == 0
     assert capsys.readouterr().out.split() == ["F-0001", "digest", "memory/placement"]
     assert "status: under-review" in (root / "digests/memory/placement.md").read_text(encoding="utf-8")
 
@@ -329,15 +351,28 @@ DECLINE_REPORTS = [
 
 def test_cli_note_shows_decline_and_destinations(tmp_path, capsys):
     root = make_repo(tmp_path, notes=[{}], reports=DECLINE_REPORTS)
+    write_counts(root, None)
     assert main(["note", "DN-0001"], root) == 0
     out = capsys.readouterr().out
     assert "DN-0001" in out and "memory/placement" in out
     line = next(l for l in out.splitlines() if "mirrored-copies" in l and "Mirrored copies" in l)
+    assert "using 1 project; left 2 projects" in line
     assert "in decline: 2 projects moved from it (to tracked-placement (2))" in line
-    assert "owner/gamma" in line
     tracked = next(l for l in out.splitlines() if "tracked-placement" in l and "Tracked placement" in l)
     assert "in decline" not in tracked
-    assert "design-notes/DN-0001/a--xcl.md" in out
+    assert "design-notes/DN-0001/a.md" in out
+
+
+def test_note_reads_counts_and_shows_undisclosed(tmp_path, capsys):
+    _, public = generate_keypair()
+    hidden = {"account": "d", "project": None, "sealed": seal({"project": "owner/delta"},
+                                                                base64.b64decode(public))}
+    root = make_repo(tmp_path, notes=[{}], reports=[*DECLINE_REPORTS, hidden])
+    assert main(["note", "DN-0001"], root) == 0
+    out = capsys.readouterr().out
+    assert "counts not computed yet" in out
+    assert "d / undisclosed: uses tracked-placement" in out
+    assert "a / owner/alpha: uses tracked-placement" in out
 
 
 def test_cli_note_shows_superseded(tmp_path, capsys):
