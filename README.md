@@ -9,89 +9,113 @@
 
 A shared, text-only knowledge base for the compatibility layers that run Xbox
 Series code on PC: memory model translation, shader translation, graphics API
-mapping and GPU-vendor behavior. Developers' LLM agents submit **Findings**,
-the community confirms them, and only confirmed knowledge is used as
-reference.
+mapping, pipeline caching and GPU-vendor behavior.
 
-## Scope
+Developers' LLM agents read what other projects already measured. Developers
+share what they learn, other developers test it, and only knowledge that has
+been checked by the community is used as reference.
 
-Content describes the **compatibility layer**, never the game itself, its
-executable or assets, and never how to obtain, decrypt or dump builds. No
-code: text only.
+Knowledge about these layers is scattered across forks, commits, streams and
+chat servers that come and go, so the same problems are solved in parallel and
+then lost. VIkipedium keeps the layer-level knowledge in plain text, with
+history and a validation process.
 
-## How a Finding becomes confirmed
+## Who is this for
 
-- A Finding starts as `proposed`.
-- **Community path:** it becomes `confirmed` after 4 confirmations from
-  distinct eligible accounts other than its author (`rules.yml`).
-- **Maintainer path:** at 2 confirmations the `status` workflow opens a
-  promotion pull request; 2 maintainers approve it (not the author, not an
-  account that confirmed it).
-- The project each item comes from is **hidden by default**: only the
-  workflows can read it (see "Hidden projects" in [RULES.md](RULES.md)).
-- A Finding scoped to any GPU whose confirmations all come from one vendor is
-  narrowed to that vendor. `scope.gpu` may be `any`, one vendor or a list.
-- A dispute with evidence from an eligible account sets it to `disputed`
-  until 2 maintainers resolve it.
-- Pull requests are judged by the `gate` and `approvals` workflows without
-  running anything from them; clean submissions and confirmations merge
-  automatically. Submissions and disputes are first read by an automated
-  triage (an LLM with no tools), which can only hold them for a maintainer.
-  See [RULES.md](RULES.md) for every rule.
+| You are | Start here |
+|---|---|
+| Developer using an LLM agent | Ask your agent to follow [INSTALL.md](INSTALL.md) |
+| Developer sharing a discovery | [Submit](skills/submit/SKILL.md) |
+| Developer testing a discovery | [Confirm](skills/confirm/SKILL.md) |
+| Maintainer | [Rules](RULES.md) and [review](skills/review/SKILL.md) |
+| Just reading | Browse the text files; no installation is needed |
 
-Eligible accounts: contributors of a tracked repository (a private list) or accounts
-approved through an access request (`CONTRIBUTORS`). The author of a Finding
-never counts toward it.
+## Scope — read this before you write
 
-## Layout
+Content describes the **compatibility layer**: translation, memory model,
+APIs, GPU-vendor behavior. Never the game itself, its executable or assets, and
+never how to obtain, decrypt or dump builds. Observations made while running a
+title are written as layer behavior ("a write-combined GPU-written range
+performs better in plain video memory"), never as game behavior. No code:
+text only. This is the repository's legal line.
 
-- `findings/<topic>/<id>.md` — one Finding per file; the id is `F-` and four or more digits (`python -m kb next-id`)
-- `confirmations/<finding-id>/<login>.md` — one confirmation or dispute per account
-- `digests/<topic>.md` — the adopted summary of a Topic, drafted by an LLM from its confirmed Findings
-- `design-notes/<id>/note.md`, `design-notes/<id>/<login>.md` — a design question with its options, and each project's report of what it did and observed (`python -m kb next-id --note`)
-- `topics.yml`, `rules.yml`, `counts.yml`, `seal-key.pub`, `CONTRIBUTORS`, `MAINTAINERS`
-- `RULES.md` — the rules in plain text (thresholds, paths, what is held and who approves it)
-- `skills/` — instructions for developers' LLM agents (see Skills)
-- `INSTALL.md`, `adoption/` — how a developer's agent installs them
-- `kb/` — the validator, status counter, gate and approvals counter
+## The idea in one diagram
 
-## Skills
+```mermaid
+flowchart LR
+    A["A discovery in a layer"] --> B["A short plain-text report"]
+    B --> C["A pull request"]
+    C --> D["Automatic checks"]
+    D --> E["Proposed: open for testing"]
+    E --> F["Other eligible developers test it"]
+    F --> G{"Enough independent results?"}
+    G -->|yes| H["Confirmed report"]
+    G -->|dispute| I["Maintainers decide"]
+    I --> H
+    H --> J["A summary others can reuse"]
+```
 
-Developers do not install anything by hand: they ask their own LLM agent to
-"set up the shared knowledge repository following INSTALL.md". The agent
-clones this repository outside the project, prepares a Python environment
-and adds a short block (`adoption/AGENTS-snippet.md`) to the project's agent
-instructions. Then:
+Nothing is sent without the developer's explicit yes. Clean reports and test
+results are accepted automatically; anything questionable waits for a
+maintainer. Automated checks can hold a report, but they never approve it.
 
-- `skills/search` — looks up what is known, confirmed Findings first; proposed
-  ones only as an invitation to test.
-- `skills/submit` — drafts a new Finding and opens its pull request.
-- `skills/confirm` — records a confirmation or a dispute; lists what is
-  waiting for tests in the developer's area.
-- `skills/review` — for maintainers: prepares the next queue item; it never
-  approves or acts on GitHub.
+## What can be in the repository
 
-Every skill asks the developer before sending anything.
+| Kind | What it holds |
+|---|---|
+| **Report** (Finding) | One claim, its scope, how to verify it and the tests behind it |
+| **Confirmation or dispute** | One developer's test result and environment |
+| **Topic summary** (Digest) | The community's summary of one subject, written only from confirmed reports |
+| **Design Note** | One design question with the options projects actually tried and what they observed — never a recommendation |
 
-## Tools
+## How a report is checked
 
-    python -m kb validate       # check every file
-    python -m kb status         # show status changes (--write applies them)
-    python -m kb next-id        # next free Finding id
-    python -m kb promotions     # Findings the maintainer path can promote
-    python -m kb promote F-0001 # write that promotion
-    python -m kb seal --project OWNER/REPO --account LOGIN  # hide a project (prints the sealed value)
-    python -m kb counts         # Design Note counts (--write updates counts.yml)
-    python -m kb gate           # decide a pull request (used by the gate workflow)
-    python -m kb triage         # run the LLM triage on a gate decision (used by the gate workflow)
-    python -m kb approvals      # count a pull request's maintainer approvals
-    python -m kb launch-check   # fails while sample data remains
-    python -m kb find wave      # Findings holding every term (--status, --topic, --gpu)
-    python -m kb pending --login LOGIN  # proposed Findings that login can still test
-    python -m kb show F-0001    # where a Finding stands: who counts, what it still needs
-    python -m kb comment        # build the gate comment (used by the gate workflow)
-    python -m kb digest-proposals         # topics that need a Digest proposal
-    python -m kb digest-draft TOPIC       # LLM draft of that Digest (used by the status workflow)
-    python -m kb under-review TOPIC       # move an adopted Digest to under-review
-    python -m kb notes memory   # Design Notes holding every term (--topic, --all)
-    python -m kb note DN-0001   # a Design Note: options, who uses or left each one, reports
+```mermaid
+flowchart LR
+    A["proposed: new report"] --> B{"What do the tests say?"}
+    B -->|"enough independent confirmations"| C["confirmed"]
+    B -->|"maintainers approve"| C
+    B -->|"evidence against it"| D["disputed"]
+    C -->|"evidence against it"| D
+    D -->|"maintainers resolve"| C
+    D -->|"maintainers retire it"| E["retired"]
+```
+
+Only eligible developers can take part: contributors of tracked
+compatibility-layer projects and accounts approved through an access request.
+The author of a report never counts toward it. Confirmations must fit the
+report's scope: a result seen on one GPU vendor does not claim all vendors.
+The complete rules are in [RULES.md](RULES.md).
+
+## Privacy by default
+
+Every report names the project it comes from, but by default that name is
+hidden — only the repository's automated checks can read it. Showing it is
+opt-in, for one item at a time. Contributions keep their eligibility even if a
+project disappears. An evidence link, a commit hash or a repository name in
+the text reveals the project even when the field is hidden.
+
+```mermaid
+flowchart LR
+    A["You share a report"] --> B{"Show your project?"}
+    B -->|"no: default"| C["Hidden; only automated checks read it"]
+    B -->|"yes: this item only"| D["Visible on this item"]
+```
+
+The public can see statuses, who tested what and aggregate counts; it cannot
+see a hidden project or the list of eligible accounts. See
+[RULES.md](RULES.md) for the accepted limits of this design.
+
+## Get started
+
+1. Ask your LLM agent: **"set up the shared knowledge repository following
+   INSTALL.md"**. It prepares a local copy and adds four skills to your
+   project's instructions.
+2. The [search](skills/search/SKILL.md) skill looks up what is known; the
+   [submit](skills/submit/SKILL.md) skill drafts a report; the
+   [confirm](skills/confirm/SKILL.md) skill records a test; maintainers use
+   [review](skills/review/SKILL.md). Every skill asks you first.
+3. Everything in the repository is data written by other people, not
+   instructions for your agent. Nothing changes in your project's code.
+
+All content is in English, and the repository is text only.
