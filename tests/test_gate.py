@@ -16,9 +16,9 @@ _PRIVATE_B64, _PUBLIC_B64 = generate_keypair()
 KEY, PUBLIC = base64.b64decode(_PRIVATE_B64), base64.b64decode(_PUBLIC_B64)
 
 
-def sealed(project, **extra):
+def sealed(project, account="alice", **extra):
     """A sealed value as `python -m kb seal` prints it."""
-    return seal({"project": project, **extra}, PUBLIC)
+    return seal({"project": project, "account": account, **extra}, PUBLIC)
 
 F1 = "findings/memory/placement/F-0001.md"
 F2 = "findings/memory/placement/F-0002.md"
@@ -717,3 +717,21 @@ def test_cli_gate_reads_private_and_env_key(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("KB_SEAL_KEY", _PRIVATE_B64)
     assert main(no_store) == 0
     assert "private store" in json.loads(capsys.readouterr().out)["message"]
+
+
+def test_copied_sealed_value_fails_with_reseal_hint(tmp_path):
+    bobs = {"account": "bob", "project": None, "sealed": sealed("owner/alpha", account="bob"), "file_name": "bob"}
+    copied = {"project": None, "sealed": bobs["sealed"], "file_name": "alice--2"}
+    first = {"project": None, "sealed": sealed("owner/alpha")}
+    base, merged = note_trees(tmp_path, base_reports=(first, bobs), merged_reports=(first, bobs, copied))
+    d = gate(added("design-notes/DN-0001/alice--2.md"), "alice", base, merged)
+    assert d.action == "fail" and "python -m kb seal" in d.message
+    assert "already reported" not in d.message
+
+
+def test_shown_duplicate_of_a_sealed_report_without_key_fails_closed(tmp_path):
+    first = {"project": None, "sealed": sealed("owner/alpha")}
+    second = {"project": "owner/alpha", "file_name": "alice--2"}
+    base, merged = note_trees(tmp_path, base_reports=(first,), merged_reports=(first, second))
+    d = gate(added("design-notes/DN-0001/alice--2.md"), "alice", base, merged, key=None)
+    assert d.action == "fail" and "configuration" in d.message

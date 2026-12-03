@@ -53,3 +53,35 @@ def test_malformed_members_file_is_a_document_error(tmp_path):
     (tmp_path / "members.yml").write_text("- a" + chr(10), encoding="utf-8")
     with pytest.raises(DocumentError, match="members.yml"):
         load_private(tmp_path)
+
+
+@pytest.mark.parametrize("name,text", [
+    ("members.yml", "secret-owner/secret-repo: [alice, bob" + chr(10)),
+    ("tracked.yml", "repos:" + chr(10) + "  - repo: secret-owner/secret-repo" + chr(10) + "    source: [x" + chr(10)),
+])
+def test_store_errors_hold_no_values(tmp_path, name, text):
+    from kb.errors import DocumentError
+    from tests.helpers import make_private
+    store = make_private(tmp_path / "store")
+    (store / name).write_text(text, encoding="utf-8")
+    with pytest.raises(DocumentError) as exc:
+        load_private(store)
+    assert "secret" not in str(exc.value) and "alice" not in str(exc.value)
+
+
+def test_string_logins_are_rejected(tmp_path):
+    from kb.errors import DocumentError
+    from tests.helpers import make_private
+    store = make_private(tmp_path / "store")
+    (store / "members.yml").write_text("owner/alpha: alice" + chr(10), encoding="utf-8")
+    with pytest.raises(DocumentError):
+        load_private(store)
+
+
+@pytest.mark.parametrize("name,text", [("members.yml", ""), ("tracked.yml", ""),
+                                       ("tracked.yml", "- a" + chr(10)), ("tracked.yml", "repos: []" + chr(10))])
+def test_empty_or_shapeless_store_is_not_configured(tmp_path, name, text):
+    from tests.helpers import make_private
+    store = make_private(tmp_path / "store")
+    (store / name).write_text(text, encoding="utf-8")
+    assert load_private(store).configured is False

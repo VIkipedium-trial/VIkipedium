@@ -3,7 +3,8 @@
 | approvals --base DIR --merged DIR --changes FILE --pr FILE --reviews FILE [--decision FILE]
 | triage --base DIR --merged DIR --changes FILE --pr FILE --decision FILE
 | find [TERM...] [--status S] [--topic T] [--gpu V] | pending --login L [--topic T] [--gpu V]
-| show ID | comment --decision FILE [--previous FILE] | seal --project ID [--commit SHA] | keygen"""
+| show ID | comment --decision FILE [--previous FILE]
+| seal --project ID --account LOGIN [--commit SHA] | keygen"""
 
 import argparse
 import json
@@ -324,7 +325,7 @@ def _comment(decision_file: Path, previous_file: Path | None) -> int:
     return 0
 
 
-def _seal(root: Path, project: str, commit: str | None) -> int:
+def _seal(root: Path, project: str, commit: str | None, account: str) -> int:
     pid = project_id(project)
     if pid is None:
         print(f"error: '{project}' is not a GitHub repository (owner/repo)", file=sys.stderr)
@@ -334,7 +335,8 @@ def _seal(root: Path, project: str, commit: str | None) -> int:
     except SealError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(seal({"project": pid, **({"commit": commit} if commit else {})}, key))
+    payload = {"project": pid, "account": account.lower(), **({"commit": commit} if commit else {})}
+    print(seal(payload, key))
     return 0
 
 
@@ -372,6 +374,8 @@ def build_parser() -> argparse.ArgumentParser:
     seal_cmd = commands.add_parser("seal", help="print the sealed value of a project (and commit)")
     seal_cmd.add_argument("--project", required=True, help="the GitHub repository, owner/repo")
     seal_cmd.add_argument("--commit", help="the commit tested (confirmations and disputes)")
+    seal_cmd.add_argument("--account", required=True,
+                          help="your GitHub login (the file's author or account)")
     keygen = commands.add_parser("keygen", help="write seal-key.pub and print the private key")
     keygen.add_argument("--force", action="store_true", help="replace an existing seal-key.pub")
     gate = commands.add_parser("gate", help="decide a pull request: merge, close, hold or fail")
@@ -434,7 +438,7 @@ def main(argv: list[str], root: Path | None = None, complete: Complete | None = 
     if args.command == "counts":
         return _counts(root, args.write)
     if args.command == "seal":
-        return _seal(root, args.project, args.commit)
+        return _seal(root, args.project, args.commit, args.account)
     if args.command == "keygen":
         return _keygen(root, args.force)
     if args.command == "next-id":

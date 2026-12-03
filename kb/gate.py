@@ -124,7 +124,7 @@ def _eligible(login: str, base: Path, store: _Store, verb: str) -> None:
 def _project(item, path: str, store: _Store) -> str:
     """The item's project id, shown or sealed; it must be a tracked project. Never put in a message."""
     try:
-        project = item_project(item.project, item.sealed, store.key)
+        project = item_project(item.project, item.sealed, store.key, _account(item))
     except SealError:
         raise _Stop(FAIL, RESEAL.format(path=path)) from None
     if project is None:
@@ -280,17 +280,25 @@ def _own_report(c: Classification, change: Change, pr: PullRequest, base: Path,
         folder = base / "design-notes" / c.note
         if folder.is_dir() and any(p.stem.lower() == stem for p in folder.glob("*.md")):
             raise _Stop(FAIL, f"{c.report} already exists on {c.note}; edit it instead")
-    if any(_same_project(other, project, store) for other in load_reports(base)
-           if other.note == c.note and other.account.lower() == login
-           and other.path.name.lower() != Path(c.report).name.lower()):
+    others = [other for other in load_reports(base)
+              if other.note == c.note and other.account.lower() == login
+              and other.path.name.lower() != Path(c.report).name.lower()]
+    if store.key is None and any(other.sealed for other in others):
+        raise _Stop(FAIL, NO_KEY)  # cannot tell whether this report duplicates a sealed one
+    if any(_same_project(other, project, store) for other in others):
         raise _Stop(FAIL, f"you already reported for this project on {c.note}; edit that report")
     return report, project
+
+
+def _account(item) -> str:
+    """The account that owns an item: a Finding's author, a confirmation's or report's account."""
+    return item.author if isinstance(item, Finding) else item.account
 
 
 def _same_project(report: Report, project: str, store: _Store) -> bool:
     """Whether a report on main states `project`; an unreadable one never matches."""
     try:
-        return item_project(report.project, report.sealed, store.key) == project
+        return item_project(report.project, report.sealed, store.key, report.account) == project
     except SealError:
         return False
 

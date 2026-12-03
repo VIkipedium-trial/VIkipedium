@@ -50,16 +50,29 @@ def load_private(path: Path | None) -> Private:
         return EMPTY
     root = Path(path)
     tracked_file, members_file = root / "tracked.yml", root / "members.yml"
-    data = (_read_yaml(tracked_file) or {}) if tracked_file.is_file() else {}
+    data = _read_quietly(tracked_file)
     entries = data.get("repos") if isinstance(data, dict) else None
-    tracked = frozenset(pid for e in entries or [] if isinstance(e, dict)
-                        and (pid := project_id(str(e.get("repo", "")))))
+    tracked = frozenset(pid for e in entries if isinstance(e, dict)
+                        and (pid := project_id(str(e.get("repo", ""))))) \
+        if isinstance(entries, list) else frozenset()
+    data = _read_quietly(members_file)
     members: dict[str, frozenset[str]] = {}
-    if members_file.is_file():
-        data = _read_yaml(members_file) or {}
+    if data is not None:
         if not isinstance(data, dict) or not all(isinstance(v, list | None) for v in data.values()):
             raise DocumentError(members_file, "must map each owner/repo to a list of logins")
         for project, logins in data.items():
             if pid := project_id(str(project)):
                 members[pid] = frozenset(str(login).lower() for login in logins or [])
-    return Private(tracked, members, members_file.is_file())
+    # Usable only with a tracked list and a membership mapping: an empty or truncated store
+    # would close eligible people, so the gate fails instead.
+    return Private(tracked, members, bool(tracked) and isinstance(data, dict))
+
+
+def _read_quietly(path: Path):
+    """The YAML in `path` (None when missing or empty); errors never quote the file."""
+    if not path.is_file():
+        return None
+    try:
+        return _read_yaml(path)
+    except DocumentError:
+        raise DocumentError(path, "cannot be read (not valid YAML)") from None

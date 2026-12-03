@@ -75,11 +75,11 @@ def test_looks_sealed_shapes(keys):
 
 def test_item_project_shown_and_sealed(keys):
     private, public = keys
-    token = seal({"project": "owner/hidden"}, public)
-    assert item_project("Owner/Shown", None, None) == "owner/shown"
-    assert item_project("", token, private) == "owner/hidden"
-    assert item_project("", token, None) is None
-    assert item_project("not an id", None, private) is None
+    token = seal({"project": "owner/hidden", "account": "alice"}, public)
+    assert item_project("Owner/Shown", None, None, "alice") == "owner/shown"
+    assert item_project("", token, private, "Alice") == "owner/hidden"
+    assert item_project("", token, None, "alice") is None
+    assert item_project("not an id", None, private, "alice") is None
 
 
 def test_private_key_from_env(monkeypatch, keys):
@@ -99,11 +99,13 @@ def test_load_public_key(tmp_path, keys):
 def test_cli_seal_normalizes_and_rejects(tmp_path, keys, capsys):
     private, public = keys
     (tmp_path / "seal-key.pub").write_text(base64.b64encode(public).decode(), encoding="utf-8")
-    assert main(["seal", "--project", "https://github.com/Owner/Repo", "--commit", "abc1234"],
-                root=tmp_path) == 0
+    assert main(["seal", "--project", "https://github.com/Owner/Repo", "--commit", "abc1234",
+                 "--account", "Alice"], root=tmp_path) == 0
     token = capsys.readouterr().out.strip()
-    assert unseal(token, private) == {"project": "owner/repo", "commit": "abc1234"}
-    assert main(["seal", "--project", "nonsense"], root=tmp_path) == 2
+    assert unseal(token, private) == {"project": "owner/repo", "commit": "abc1234", "account": "alice"}
+    assert main(["seal", "--project", "nonsense", "--account", "alice"], root=tmp_path) == 2
+    with pytest.raises(SystemExit):
+        main(["seal", "--project", "owner/repo"], root=tmp_path)
 
 
 def test_keygen_writes_public_key_and_refuses_overwrite(tmp_path, capsys):
@@ -114,3 +116,19 @@ def test_keygen_writes_public_key_and_refuses_overwrite(tmp_path, capsys):
     assert main(["keygen"], root=tmp_path) == 2
     assert load_public_key(tmp_path) == public
     assert main(["keygen", "--force"], root=tmp_path) == 0
+
+
+def test_sealed_value_of_another_account_is_rejected(keys):
+    private, public = keys
+    bob = seal({"project": "owner/hidden", "account": "bob"}, public)
+    with pytest.raises(SealError):
+        item_project("", bob, private, "alice")
+    no_account = seal({"project": "owner/hidden"}, public)
+    with pytest.raises(SealError):
+        item_project("", no_account, private, "alice")
+
+
+def test_wrong_length_env_key_is_rejected(monkeypatch):
+    monkeypatch.setenv("KB_SEAL_KEY", base64.b64encode(b"x" * 16).decode())
+    with pytest.raises(SealError):
+        private_key_from_env()

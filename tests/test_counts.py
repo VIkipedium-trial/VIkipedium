@@ -9,15 +9,16 @@ KEY, PUBLIC = base64.b64decode(_PRIVATE), base64.b64decode(_PUBLIC)
 LEFT_MIRRORED = {"uses": "tracked-placement", "previously": ["mirrored-copies"]}
 
 
-def hidden(project, **extra):
-    return {"project": None, "sealed": seal({"project": project}, PUBLIC), **extra}
+def hidden(project, account, **extra):
+    return {"account": account, "project": None,
+            "sealed": seal({"project": project, "account": account}, PUBLIC), **extra}
 
 
 def test_counts_merge_shown_and_sealed_reports_of_one_project(tmp_path):
     root = make_repo(tmp_path, notes=[{}], reports=[
         {"account": "a", "project": "owner/alpha", **LEFT_MIRRORED, "updated": "2026-11-01"},
-        {"account": "b", **hidden("Owner/Alpha"), **LEFT_MIRRORED, "updated": "2026-12-01"},
-        {"account": "c", **hidden("owner/beta"), "uses": "mirrored-copies"}])
+        {**hidden("Owner/Alpha", "b"), **LEFT_MIRRORED, "updated": "2026-12-01"},
+        {**hidden("owner/beta", "c"), "uses": "mirrored-copies"}])
     counts = compute_counts(root, KEY)["DN-0001"]
     assert counts["tracked-placement"] == {"using": 1, "left": 0, "went": {}, "in_decline": False}
     assert counts["mirrored-copies"] == {"using": 1, "left": 1, "went": {"tracked-placement": 1},
@@ -27,7 +28,7 @@ def test_counts_merge_shown_and_sealed_reports_of_one_project(tmp_path):
 def test_counts_skip_sealed_reports_without_key(tmp_path):
     root = make_repo(tmp_path, notes=[{}], reports=[
         {"account": "a", "project": "owner/alpha", "uses": "mirrored-copies"},
-        {"account": "b", **hidden("owner/beta"), "uses": "mirrored-copies"}])
+        {**hidden("owner/beta", "b"), "uses": "mirrored-copies"}])
     assert compute_counts(root, None)["DN-0001"]["mirrored-copies"]["using"] == 1
     assert compute_counts(root, KEY)["DN-0001"]["mirrored-copies"]["using"] == 2
 
@@ -42,7 +43,7 @@ def test_counts_skip_unreadable_sealed_reports(tmp_path):
 
 def test_counts_file_holds_no_project_names(tmp_path):
     root = make_repo(tmp_path, notes=[{}], reports=[
-        {"account": "a", **hidden("owner/secret"), **LEFT_MIRRORED},
+        {**hidden("owner/secret", "a"), **LEFT_MIRRORED},
         {"account": "b", "project": "owner/shown", "uses": "mirrored-copies"}])
     assert write_counts(root, KEY) is True
     text = (root / "counts.yml").read_text(encoding="utf-8")
@@ -54,3 +55,9 @@ def test_counts_file_holds_no_project_names(tmp_path):
 
 def test_read_counts_when_missing(tmp_path):
     assert read_counts(make_repo(tmp_path)) == {}
+
+
+def test_counts_skip_a_sealed_value_copied_from_another_account(tmp_path):
+    copied = {**hidden("owner/beta", "b"), "account": "z", "uses": "mirrored-copies"}
+    root = make_repo(tmp_path, notes=[{}], reports=[copied])
+    assert compute_counts(root, KEY)["DN-0001"]["mirrored-copies"]["using"] == 0
