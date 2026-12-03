@@ -64,7 +64,7 @@ runs:
       shell: bash
       working-directory: tool
       env:
-        DATA_PATHS: findings confirmations digests design-notes topics.yml tracked-projects.yml rules.yml members.yml CONTRIBUTORS MAINTAINERS
+        DATA_PATHS: findings confirmations digests design-notes topics.yml rules.yml CONTRIBUTORS MAINTAINERS
       run: |
         extract() {  # extract TREE DEST: the data paths that exist in TREE
           mkdir -p "$2"

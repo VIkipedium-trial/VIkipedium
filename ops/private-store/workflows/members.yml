@@ -1,41 +1,36 @@
 name: members
 
-# Regenerates members.yml from the tracked projects' contributors and pushes the
-# change with the deploy key.
+# Refreshes members.yml (add-only) from the contributors of every tracked repository.
+# Lives in the private store (bgschf/VIkipedium-private); its logs stay private.
+
 on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: main-writer
+  group: private-store-writer
   cancel-in-progress: false
 
 jobs:
   members:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ssh-key: ${{ secrets.STATUS_DEPLOY_KEY }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install .
+      - run: pip install git+https://github.com/bgschf/VIkipedium@main
       - name: Update members.yml
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -m kb members --write
-      - name: Commit member changes
+        run: python -m kb members --private . --write
+      - name: Commit
         run: |
-          if git diff --quiet; then
-            echo "No member changes."
-            exit 0
-          fi
+          if git diff --quiet; then echo "No membership changes."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add members.yml

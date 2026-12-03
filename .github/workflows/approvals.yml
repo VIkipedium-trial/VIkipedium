@@ -102,11 +102,22 @@ jobs:
             exit 1
           fi
 
+      - name: Check out the private store
+        if: steps.open.outputs.open == 'true' && steps.data.outputs.conflict == 'false'
+        uses: actions/checkout@v4
+        with:
+          repository: bgschf/VIkipedium-private
+          path: private
+          ssh-key: ${{ secrets.PRIVATE_STORE_KEY }}
+          persist-credentials: false
+
       - name: Decide
         if: steps.open.outputs.open == 'true' && steps.data.outputs.conflict == 'false'
         working-directory: tool
+        env:
+          KB_SEAL_KEY: ${{ secrets.KB_SEAL_KEY }}
         run: |
-          python -m kb gate --base ../base --merged ../merged --changes ../changes.txt --pr ../pr.json > ../decision.json
+          python -m kb gate --base ../base --merged ../merged --changes ../changes.txt --pr ../pr.json --private ../private > ../decision.json
           cat ../decision.json
 
       - name: Count approvals

@@ -29,8 +29,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
+      - name: Check out the private store
+        uses: actions/checkout@v4
+        with:
+          repository: bgschf/VIkipedium-private
+          path: private
+          ssh-key: ${{ secrets.PRIVATE_STORE_KEY }}
+          persist-credentials: false
       - run: python -m kb validate
-      - run: python -m kb status --write
+      - run: python -m kb status --write --private private
+      - name: Count Design Note reports
+        env:
+          KB_SEAL_KEY: ${{ secrets.KB_SEAL_KEY }}
+        run: python -m kb counts --write
       - name: Commit status changes
         run: |
           if git diff --quiet; then
@@ -39,7 +50,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add findings
+          git add findings counts.yml
           if [ -d digests ]; then git add digests; fi
           git commit -m "chore: update statuses"
           git push
@@ -52,7 +63,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           main=$(git rev-parse HEAD)
           approvals=$(python -c "import yaml; print(yaml.safe_load(open('rules.yml'))['maintainer_approvals'])")
-          ids=$(python -m kb promotions)
+          ids=$(python -m kb promotions --private private)
           for id in $ids; do
             # Only branches of this repository count; a fork's promotion/<id> must not block it.
             open=$(gh pr list --head "promotion/$id" --state open --json number,isCrossRepository               --jq '[.[] | select(.isCrossRepository | not)] | length')
@@ -61,7 +72,7 @@ jobs:
               continue
             fi
             git checkout -B "promotion/$id" "$main"
-            python -m kb promote "$id"
+            python -m kb promote "$id" --private private
             git add findings
             git commit -m "chore: promote $id"
             # The branch belongs to the bot; a stale one from a closed pull request is replaced.

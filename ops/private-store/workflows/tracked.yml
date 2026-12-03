@@ -1,0 +1,46 @@
+name: tracked
+
+# Syncs tracked.yml with VIgil's lists (portwatch.yml and repos.yml on bgschf/VIgil main) after
+# VIgil's 14:30 UTC sync, and opens or updates a pull request; the owner merges it (a change of who
+# is eligible is a rule change). Lives in the private store.
+
+on:
+  schedule:
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: private-store-writer
+  cancel-in-progress: false
+
+jobs:
+  tracked:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install git+https://github.com/bgschf/VIkipedium@main
+      - name: Sync tracked.yml
+        id: sync
+        run: python -m kb tracked-sync --private . --write | tee ../sync.txt
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then echo "tracked.yml unchanged."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C sync/tracked
+          git add tracked.yml
+          git commit -m "chore: sync the tracked list from VIgil"
+          git push --force origin sync/tracked
+          if [ -z "$(gh pr list --head sync/tracked --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head sync/tracked --base main --title "Sync the tracked list from VIgil" \
+              --body-file ../sync.txt
+          fi

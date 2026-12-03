@@ -10,8 +10,8 @@ WORKFLOW_DIR = ROOT / ".github/workflows"
 WORKFLOWS = sorted(WORKFLOW_DIR.glob("*.yml"))
 PRIVILEGED = ("gate.yml", "approvals.yml")
 PR_DATA = ROOT / ".github/actions/pr-data/action.yml"
-DATA_PATHS = {"findings", "confirmations", "digests", "design-notes", "topics.yml", "tracked-projects.yml", "rules.yml",
-              "members.yml", "CONTRIBUTORS", "MAINTAINERS"}
+DATA_PATHS = {"findings", "confirmations", "digests", "design-notes", "topics.yml", "rules.yml",
+              "CONTRIBUTORS", "MAINTAINERS"}
 PIP = re.compile(r"\b(?:python3?\s+-m\s+)?pip3?\s+install\b(.*)")
 
 
@@ -50,6 +50,8 @@ def test_privileged_checkout_is_main_into_tool():
         for step in steps(load(path)):
             if str(step.get("uses", "")).startswith("actions/checkout"):
                 options = step.get("with", {})
+                if options == PRIVATE_CHECKOUT:
+                    continue  # the private store, read only by the gate (see below)
                 assert "ref" not in options and "repository" not in options, path
                 assert options["path"] == "tool", path
 
@@ -212,9 +214,10 @@ def test_approvals_merges_only_safe_kinds_onto_the_judged_main():
 
 
 def test_status_pushes_with_deploy_key():
-    for name in ("status.yml", "members.yml"):
+    for name in ("status.yml",):
         doc = load(WORKFLOW_DIR / name)
-        checkouts = [s for s in steps(doc) if str(s.get("uses", "")).startswith("actions/checkout")]
+        checkouts = [s for s in steps(doc) if str(s.get("uses", "")).startswith("actions/checkout")
+                     and s.get("with") != PRIVATE_CHECKOUT]
         assert checkouts, name
         for step in checkouts:
             assert step["with"]["ssh-key"] == "${{ secrets.STATUS_DEPLOY_KEY }}", name
@@ -225,7 +228,7 @@ def test_status_validates_and_opens_promotion_prs():
     doc = load(WORKFLOW_DIR / "status.yml")
     assert doc["permissions"] == {"contents": "read", "pull-requests": "write", "statuses": "write"}
     runs = [s.get("run", "") for s in steps(doc)]
-    assert runs.index("python -m kb validate") < runs.index("python -m kb status --write")
+    assert runs.index("python -m kb validate") < runs.index("python -m kb status --write --private private")
     script = "\n".join(runs)
     assert "chore: update statuses" in doc["jobs"]["status"]["if"]
     assert '--head "promotion/$id" --state open --json number,isCrossRepository' in script
@@ -234,16 +237,67 @@ def test_status_validates_and_opens_promotion_prs():
     assert '--label promotion' in script
 
 
-def test_members_workflow_runs_weekly():
-    doc = load(WORKFLOW_DIR / "members.yml")
-    assert doc[True] == {"schedule": [{"cron": "0 6 * * 1"}], "workflow_dispatch": None}
+PRIVATE_CHECKOUT = {"repository": "bgschf/VIkipedium-private", "path": "private",
+                    "ssh-key": "${{ secrets.PRIVATE_STORE_KEY }}", "persist-credentials": False}
+TEMPLATES = ROOT / "ops/private-store/workflows"
+
+
+def test_gate_checks_out_private_store():
+    for name in ("gate.yml", "approvals.yml", "status.yml"):
+        doc = load(WORKFLOW_DIR / name)
+        found = [s for s in steps(doc) if s.get("with", {}).get("repository") == "bgschf/VIkipedium-private"]
+        assert len(found) == 1 and found[0]["with"] == PRIVATE_CHECKOUT, name
+        script = "\n".join(s.get("run", "") for s in steps(doc))
+        assert "private/" not in script.replace("--private private", "").replace("--private ../private", ""), name
+
+
+def test_seal_key_only_in_decide_step():
+    for name in ("gate.yml", "approvals.yml"):
+        doc = load(WORKFLOW_DIR / name)
+        holders = [s.get("name") for s in steps(doc) if "KB_SEAL_KEY" in str(s)]
+        assert holders == ["Decide"], name
+        decide = next(s for s in steps(doc) if s.get("name") == "Decide")
+        assert decide["env"]["KB_SEAL_KEY"] == "${{ secrets.KB_SEAL_KEY }}"
+        assert "--private ../private" in decide["run"]
+        assert "KB_SEAL_KEY" not in str(doc.get("env", {}))
+
+
+def test_status_uses_private_and_writes_counts():
+    doc = load(WORKFLOW_DIR / "status.yml")
     script = "\n".join(s.get("run", "") for s in steps(doc))
-    assert "python -m kb members --write" in script
-    assert "chore: update members" in script
+    assert "python -m kb promotions --private private" in script
+    assert 'python -m kb promote "$id" --private private' in script
+    counts = next(s for s in steps(doc) if "python -m kb counts --write" in s.get("run", ""))
+    assert counts["env"] == {"KB_SEAL_KEY": "${{ secrets.KB_SEAL_KEY }}"}
+    assert "git add findings counts.yml" in script
+
+
+def test_data_paths_hold_no_membership_files():
+    text = PR_DATA.read_text(encoding="utf-8")
+    assert "members.yml" not in text and "tracked-projects.yml" not in text
+
+
+def test_members_workflow_moved_out():
+    assert not (WORKFLOW_DIR / "members.yml").exists()
+    doc = load(TEMPLATES / "members.yml")
+    assert doc[True] == {"schedule": [{"cron": "0 6 * * 1"}], "workflow_dispatch": None}
+    assert "python -m kb members --private . --write" in "\n".join(s.get("run", "") for s in steps(doc))
+    doc = load(TEMPLATES / "tracked.yml")
+    assert doc[True] == {"schedule": [{"cron": "0 16 * * *"}], "workflow_dispatch": None}
+    script = "\n".join(s.get("run", "") for s in steps(doc))
+    assert "python -m kb tracked-sync --private . --write" in script and "sync/tracked" in script
+
+
+def test_private_store_templates_install_from_main():
+    for path in TEMPLATES.glob("*.yml"):
+        doc = load(path)
+        script = "\n".join(s.get("run", "") for s in steps(doc))
+        assert "pip install git+https://github.com/bgschf/VIkipedium@main" in script, path.name
+        assert "secrets." not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_bot_workflows_never_run_on_pull_requests():
-    for name in ("status.yml", "members.yml"):
+    for name in ("status.yml",):
         doc = load(WORKFLOW_DIR / name)
         on = doc[True]
         assert doc["concurrency"] == {"group": "main-writer", "cancel-in-progress": False}, name
@@ -368,7 +422,7 @@ def test_digest_step_model_variable():
 
 def test_status_commit_adds_digests():
     run = status_step("Commit status changes")["run"]
-    assert "git add findings\n" in run and "if [ -d digests ]; then git add digests; fi" in run
+    assert "git add findings counts.yml\n" in run and "if [ -d digests ]; then git add digests; fi" in run
 
 
 def test_propose_script_closes_a_stale_open_proposal():
